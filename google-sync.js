@@ -4,6 +4,8 @@
   const settingsKey = 'paneli:03-rabota:google:v1';
   const dataKey = 'paneli:03-rabota:v1';
   const panelName = 'Работа';
+  const sourceSettingsKey = 'paneli:01-lichnoe:google:v1';
+  const credentialFields = ['clientId', 'project', 'apiKey'];
   const scopes = [
     'openid', 'email', 'https://www.googleapis.com/auth/calendar.events.owned',
     'https://www.googleapis.com/auth/drive.file'
@@ -19,7 +21,7 @@
   const calendarInput = calendarForm.elements.namedItem('calendarId');
   const verify = document.querySelector('#google-calendar-check');
   const disconnect = document.querySelector('#google-disconnect');
-  let session, gis, pickerReady, busy = false, autoTimer;
+  let session, gis, pickerReady, libraries, busy = false, autoTimer;
   let hint = '';
   let damaged = false;
 
@@ -36,6 +38,21 @@
     localStorage.setItem(settingsKey, JSON.stringify(settings));
   }
 
+  function inheritedSettings() {
+    try {
+      const source = JSON.parse(localStorage.getItem(sourceSettingsKey));
+      if (!source || !credentialFields.every(field => source[field])) return {};
+      return source;
+    } catch {
+      return {};
+    }
+  }
+
+  function folderMatches(name) {
+    return typeof name === 'string' &&
+      name.trim().replace(/^03\s+/, '').toLocaleLowerCase('ru') === panelName.toLocaleLowerCase('ru');
+  }
+
   function freshSession() {
     return session && session.expires > Date.now() + 15000;
   }
@@ -46,7 +63,12 @@
       const field = controls.namedItem(name);
       field.readOnly = Boolean(settings.account);
     }
-    settingsForm.hidden = Boolean(settings.account);
+    const source = inheritedSettings();
+    settingsForm.hidden = Boolean(settings.account || source.clientId);
+    connect.textContent = settings.quickTarget || settings.account
+      ? 'Подключить Google и синхронизировать' : 'Подключить Google';
+    document.querySelector('#google-flow').hidden = !settings.quickTarget;
+    document.querySelector('#google-config-status').hidden = !source.clientId;
     const signedIn = freshSession();
     connect.disabled = damaged || busy || !gis || signedIn;
     choose.disabled = damaged || busy || !signedIn || !pickerReady || Boolean(settings.account);
@@ -56,12 +78,12 @@
     run.disabled = damaged || busy || !signedIn || !settings.folder || !settings.calendar ||
       settings.calendar.id !== calendarInput.value.trim();
     document.querySelector('#google-calendar-name').textContent =
-      settings.calendar?.name || 'Календарь не проверен';
+      settings.calendar?.name || (settings.quickTarget ? '03 ' + panelName.toLocaleUpperCase('ru') : 'Календарь не проверен');
     disconnect.hidden = !signedIn;
     disconnect.disabled = busy;
     document.querySelector('#google-account').textContent =
       session?.email || settings.email || 'Google не подключён';
-    document.querySelector('#google-destination').textContent = settings.folder?.name || 'Папка не выбрана';
+    document.querySelector('#google-destination').textContent = settings.folder?.name || (settings.quickTarget ? '03 ' + panelName.toLocaleUpperCase('ru') : 'Папка не выбрана');
     document.querySelector('#google-last').textContent =
       settings.last ? new Date(settings.last).toLocaleString('ru') : 'Ещё не запускалась';
     message.textContent = damaged ? 'Настройки Google недоступны на этом устройстве.' : hint;
@@ -127,16 +149,21 @@
     throw new Error('Google вернул ошибку ' + response.status + '. Повторите синхронизацию.');
   }
 
-  document.addEventListener('click', event => {
-    if (!event.target.closest('[data-google-open]')) return;
+  function openSettings() {
     const settings = readSettings();
-    for (const name of ['clientId', 'project', 'apiKey']) {
-      controls.namedItem(name).value = settings[name] || '';
+    const source = inheritedSettings();
+    const config = settings.clientId ? settings : source;
+    for (const name of credentialFields) {
+      controls.namedItem(name).value = config[name] || '';
     }
-    calendarInput.value = settings.calendar?.id || '';
+    calendarInput.value = settings.calendar?.id || settings.quickTarget?.calendar || '';
     paint();
-    dialog.showModal();
-    prepareLibraries();
+    if (!dialog.open) dialog.showModal();
+    libraries ||= prepareLibraries().finally(() => { libraries = undefined; });
+  }
+
+  document.addEventListener('click', event => {
+    if (event.target.closest('[data-google-open]')) openSettings();
   });
   document.querySelector('#google-close').addEventListener('click', () => dialog.close());
 
@@ -148,7 +175,11 @@
   function connectGoogle() {
     if (busy || !window.google?.accounts?.oauth2) return;
     const settings = readSettings();
-    const config = Object.fromEntries(['clientId', 'project', 'apiKey'].map(
+    const source = inheritedSettings();
+    const sameProject = source.clientId && (!settings.clientId || settings.clientId === source.clientId);
+    const expectedAccount = settings.account || (sameProject && source.account);
+    const email = settings.email || (sameProject && source.email);
+    const config = Object.fromEntries(credentialFields.map(
       key => [key, controls.namedItem(key).value.trim()]
     ));
     if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(config.clientId) ||
@@ -160,7 +191,7 @@
     if (config.clientId !== settings.clientId || config.project !== settings.project || config.apiKey !== settings.apiKey) {
       delete settings.folder;
       delete settings.calendar;
-      calendarInput.value = '';
+      calendarInput.value = settings.quickTarget?.calendar || '';
       session = null;
     }
     try {
@@ -176,7 +207,7 @@
         client_id:config.clientId,
         scope:scopes.join(' '),
         include_granted_scopes:false,
-        login_hint:settings.email || undefined,
+        login_hint:email || undefined,
         callback:async response => {
           try {
             if (response.error || !response.access_token) throw new Error('Google не предоставил доступ. Попробуйте ещё раз.');
@@ -187,13 +218,13 @@
             const account = await result.json();
             if (!account.sub || !account.email) throw new Error('Google не подтвердил аккаунт.');
             const current = readSettings();
-            if (current.account && account.sub !== current.account) {
-              throw new Error('Выберите ранее подключённый аккаунт: ' + current.email);
+            if (expectedAccount && account.sub !== expectedAccount) {
+              throw new Error('Выберите аккаунт, подключённый в «Личном»: ' + email);
             }
             if (current.folder && current.folder.account !== account.sub) delete current.folder;
             if (current.calendar && current.calendar.account !== account.sub) delete current.calendar;
             store(current);
-            calendarInput.value = current.calendar?.id || '';
+            calendarInput.value = current.calendar?.id || current.quickTarget?.calendar || '';
             session = {token:response.access_token, expires:Date.now() + Number(response.expires_in) * 1000, account:account.sub, email:account.email};
             hint = current.folder && current.calendar ? 'Можно запустить синхронизацию.' :
               'Проверьте календарь и выберите папку на Диске.';
@@ -203,13 +234,14 @@
             busy = false;
             paint();
           }
+          if (freshSession()) await finishConnection();
         },
         error_callback:() => {
           busy = false;
           report('Окно Google закрыто или заблокировано. Откройте настройки в Chrome и повторите вход.');
         }
       });
-      client.requestAccessToken({prompt:settings.account ? '' : 'select_account'});
+      client.requestAccessToken({prompt:expectedAccount ? '' : 'select_account'});
     } catch {
       busy = false;
       report('Не удалось открыть окно Google.');
@@ -246,7 +278,54 @@
     }
   });
 
-  choose.addEventListener('click', () => {
+  async function getFolder(id, acceptMissing = false) {
+    const response = await request('https://www.googleapis.com/drive/v3/files/' +
+      encodeURIComponent(id) + '?fields=id,name,mimeType,trashed,capabilities(canAddChildren)', {},
+      acceptMissing ? [403, 404] : []);
+    if (response.status === 403 || response.status === 404) return null;
+    const folder = await response.json();
+    if (folder.mimeType !== 'application/vnd.google-apps.folder' || folder.trashed ||
+        !folder.capabilities?.canAddChildren || !folderMatches(folder.name)) {
+      throw new Error('Выберите папку «' + panelName + '», в которой можно создавать файлы.');
+    }
+    return {id:folder.id, name:folder.name, account:session.account};
+  }
+
+  async function finishConnection() {
+    const current = readSettings();
+    if (!current.quickTarget && !current.account) return;
+    if (current.account) {
+      await synchronize();
+      return;
+    }
+    busy = true;
+    report('Проверяю календарь и папку…');
+    try {
+      const calendar = await window.panelGoogleMirror.verifyCalendar(request, current.quickTarget.calendar, panelName);
+      current.calendar = {...calendar,account:session.account};
+      calendarInput.value = calendar.id;
+      if (!current.folder) {
+        const folder = await getFolder(current.quickTarget.folder, true);
+        if (folder) current.folder = folder;
+      }
+      store(current);
+      if (!current.folder) hint = 'Подтвердите доступ к папке «' + panelName + '» в окне Google.';
+    } catch (error) {
+      hint = error.message || 'Не удалось проверить календарь и папку.';
+      return;
+    } finally {
+      busy = false;
+      paint();
+    }
+    if (current.folder) {
+      await synchronize();
+    } else {
+      await libraries;
+      if (pickerReady && freshSession()) openPicker();
+    }
+  }
+
+  function openPicker() {
     if (!freshSession() || busy || !pickerReady) return;
     const settings = readSettings();
     const picker = window.google.picker;
@@ -262,22 +341,20 @@
           if (result.action !== picker.Action.PICKED && result.action !== picker.Action.CANCEL) return;
           if (!dialog.open) dialog.showModal();
           if (result.action === picker.Action.CANCEL) return;
+          let selected = false;
           busy = true;
           report('Проверяю папку…');
           try {
             const id = result.docs?.[0]?.id;
             if (!id || session?.account !== selectedAccount) throw new Error('Выберите папку заново.');
-            const response = await request('https://www.googleapis.com/drive/v3/files/' +
-              encodeURIComponent(id) + '?fields=id,name,mimeType,trashed,capabilities(canAddChildren)');
-            const folder = await response.json();
-            if (folder.mimeType !== 'application/vnd.google-apps.folder' || folder.trashed ||
-                !folder.capabilities?.canAddChildren || folder.name !== panelName) {
-              throw new Error('Выберите папку «' + panelName + '», в которой можно создавать файлы.');
-            }
             const current = readSettings();
             if (current.account) throw new Error('Папка уже закреплена в другом окне панели.');
-            current.folder = {id:folder.id, name:folder.name, account:selectedAccount};
+            if (current.quickTarget && current.quickTarget.folder !== id) {
+              throw new Error('Выберите папку «' + panelName + '», указанную для этого подключения.');
+            }
+            current.folder = await getFolder(id);
             store(current);
+            selected = true;
             hint = current.calendar ? 'Папка выбрана. Запустите первую синхронизацию.' :
               'Папка выбрана. Проверьте календарь.';
           } catch (error) {
@@ -286,12 +363,16 @@
             busy = false;
             paint();
           }
+          const current = readSettings();
+          if (selected && current.quickTarget && current.calendar) await synchronize();
         }).build().setVisible(true);
       dialog.close();
     } catch {
       report('Google Диск не открыл выбор папки. Попробуйте в Chrome.');
     }
-  });
+  }
+
+  choose.addEventListener('click', openPicker);
 
   async function synchronize(automatic = false) {
     if (busy || !freshSession()) return;
@@ -348,4 +429,27 @@
   }
   window.addEventListener('panel-data-changed', schedule);
   window.addEventListener('online', schedule);
+
+  function acceptSetupLink() {
+    const params = new URLSearchParams(location.hash.slice(1));
+    if (params.get('google-setup') !== '03') return;
+    const calendar = params.get('calendar') || '';
+    const folder = params.get('folder') || '';
+    history.replaceState(null, '', location.pathname + location.search + '#overview');
+    const settings = readSettings();
+    if (!settings.account && /^[^\s@]+@[^\s@]+$/.test(calendar) && /^[\w-]+$/.test(folder)) {
+      try {
+        if (settings.calendar?.id !== calendar) delete settings.calendar;
+        if (settings.folder?.id !== folder) delete settings.folder;
+        settings.quickTarget = {calendar,folder};
+        store(settings);
+      } catch {
+        hint = 'Не удалось сохранить адреса календаря и папки.';
+      }
+    }
+    openSettings();
+  }
+
+  window.addEventListener('hashchange', acceptSetupLink);
+  acceptSetupLink();
 })();

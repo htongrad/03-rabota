@@ -30,7 +30,8 @@
     const response = await api(calendarEvents(id) + '?maxResults=1&fields=summary%2CaccessRole', {}, [404]);
     if (response.status === 404) throw new Error('Календарь с этим идентификатором недоступен.');
     const {summary, accessRole} = await response.json();
-    if (summary !== expectedName || accessRole !== 'owner') {
+    const normalized = summary?.trim().replace(/^03\s+/, '').toLocaleLowerCase('ru');
+    if (normalized !== expectedName.toLocaleLowerCase('ru') || accessRole !== 'owner') {
       throw new Error('Выберите собственный календарь «' + expectedName + '» в подключённом аккаунте.');
     }
     return {id, name:summary};
