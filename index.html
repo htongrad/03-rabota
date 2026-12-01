@@ -41,7 +41,7 @@
     </dl>
     <p class="muted">События передаются в Календарь, а каждая синхронизация создаёт на Диске отдельную копию событий и заметок с датой.</p>
     <p class="muted" id="google-config-status" hidden>Настройки Google взяты из «Личного».</p>
-    <p class="muted" id="google-flow" hidden>После подключения панель отправит сохранённые события и создаст копию на Диске. Если Google запросит доступ к папке, выберите её в открывшемся окне.</p>
+    <p class="muted" id="google-flow" hidden>После входа панель найдёт нужный календарь, отправит сохранённые события и создаст копию на Диске. Если Google запросит доступ к папке, выберите её в открывшемся окне.</p>
     <form id="google-form" autocomplete="off">
       <details>
         <summary>Настройки Google Cloud</summary>
@@ -51,10 +51,6 @@
           <label>API-ключ для выбора папки<input name="apiKey" spellcheck="false" autocapitalize="off" type="password"></label>
         </div>
       </details>
-    </form>
-    <form id="google-calendar-form">
-      <label>Идентификатор календаря «Работа»<input name="calendarId" placeholder="…@group.calendar.google.com" type="email" required spellcheck="false" autocapitalize="off" disabled></label>
-      <button class="link" id="google-calendar-check" disabled>Проверить календарь</button>
     </form>
     <div class="google-actions">
       <button class="primary" type="button" id="google-connect" disabled>Подключить Google</button>

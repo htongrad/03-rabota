@@ -25,13 +25,40 @@
     };
   }
 
+  function matchesCalendar(summary, expectedName) {
+    return typeof summary === 'string' &&
+      summary.trim().replace(/^03\s+/, '').toLocaleLowerCase('ru') === expectedName.toLocaleLowerCase('ru');
+  }
+
+  async function findCalendar(api, expectedName) {
+    const matches = [];
+    let pageToken;
+    do {
+      const query = new URLSearchParams({
+        minAccessRole:'owner', maxResults:'250', showHidden:'true',
+        fields:'nextPageToken,items(id,summary,primary)'
+      });
+      if (pageToken) query.set('pageToken', pageToken);
+      const response = await api('https://www.googleapis.com/calendar/v3/users/me/calendarList?' + query);
+      const page = await response.json();
+      for (const item of page.items || []) {
+        if (!item.primary && item.id && matchesCalendar(item.summary, expectedName)) matches.push(item);
+      }
+      pageToken = page.nextPageToken;
+    } while (pageToken);
+    if (matches.length !== 1) {
+      throw new Error(matches.length ? 'Найдено несколько одноимённых календарей. Используйте ссылку подключения.' :
+        'Google не нашёл календарь «' + expectedName + '» в подключённом аккаунте.');
+    }
+    return verifyCalendar(api, matches[0].id, expectedName);
+  }
+
   async function verifyCalendar(api, id, expectedName) {
     if (!/^[^\s@]+@[^\s@]+$/.test(id)) throw new Error('Вставьте идентификатор календаря из настроек Google Календаря.');
     const response = await api(calendarEvents(id) + '?maxResults=1&fields=summary%2CaccessRole', {}, [404]);
     if (response.status === 404) throw new Error('Календарь с этим идентификатором недоступен.');
     const {summary, accessRole} = await response.json();
-    const normalized = summary?.trim().replace(/^03\s+/, '').toLocaleLowerCase('ru');
-    if (normalized !== expectedName.toLocaleLowerCase('ru') || accessRole !== 'owner') {
+    if (!matchesCalendar(summary, expectedName) || accessRole !== 'owner') {
       throw new Error('Выберите собственный календарь «' + expectedName + '» в подключённом аккаунте.');
     }
     return {id, name:summary};
@@ -113,5 +140,5 @@
     save();
   }
 
-  window.panelGoogleMirror = {verifyCalendar,mirrorCalendar,mirrorDrive};
+  window.panelGoogleMirror = {findCalendar,verifyCalendar,mirrorCalendar,mirrorDrive};
 })();

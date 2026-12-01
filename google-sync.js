@@ -6,6 +6,7 @@
   const panelName = 'Работа';
   const sourceSettingsKey = 'paneli:01-lichnoe:google:v1';
   const credentialFields = ['clientId', 'project', 'apiKey'];
+  const calendarListScope = 'https://www.googleapis.com/auth/calendar.calendarlist.readonly';
   const scopes = [
     'openid', 'email', 'https://www.googleapis.com/auth/calendar.events.owned',
     'https://www.googleapis.com/auth/drive.file'
@@ -17,9 +18,6 @@
   const connect = document.querySelector('#google-connect');
   const choose = document.querySelector('#google-folder');
   const run = document.querySelector('#google-run');
-  const calendarForm = document.querySelector('#google-calendar-form');
-  const calendarInput = calendarForm.elements.namedItem('calendarId');
-  const verify = document.querySelector('#google-calendar-check');
   const disconnect = document.querySelector('#google-disconnect');
   let session, gis, pickerReady, libraries, busy = false, autoTimer;
   let hint = '';
@@ -65,20 +63,18 @@
     }
     const source = inheritedSettings();
     settingsForm.hidden = Boolean(settings.account || source.clientId);
-    connect.textContent = settings.quickTarget || settings.account
-      ? 'Подключить Google и синхронизировать' : 'Подключить Google';
-    document.querySelector('#google-flow').hidden = !settings.quickTarget;
+    connect.textContent = 'Подключить Google и синхронизировать';
+    document.querySelector('#google-flow').hidden = Boolean(settings.account);
     document.querySelector('#google-config-status').hidden = !source.clientId;
     const signedIn = freshSession();
     connect.disabled = damaged || busy || !gis || signedIn;
     choose.disabled = damaged || busy || !signedIn || !pickerReady || Boolean(settings.account);
-    calendarForm.hidden = Boolean(settings.account);
-    calendarInput.disabled = damaged || busy || !signedIn;
-    verify.disabled = calendarInput.disabled;
-    run.disabled = damaged || busy || !signedIn || !settings.folder || !settings.calendar ||
-      settings.calendar.id !== calendarInput.value.trim();
+
+
+
+    run.disabled = damaged || busy || !signedIn || !settings.folder || !settings.calendar;
     document.querySelector('#google-calendar-name').textContent =
-      settings.calendar?.name || (settings.quickTarget ? '03 ' + panelName.toLocaleUpperCase('ru') : 'Календарь не проверен');
+      settings.calendar?.name || '03 ' + panelName.toLocaleUpperCase('ru');
     disconnect.hidden = !signedIn;
     disconnect.disabled = busy;
     document.querySelector('#google-account').textContent =
@@ -156,7 +152,7 @@
     for (const name of credentialFields) {
       controls.namedItem(name).value = config[name] || '';
     }
-    calendarInput.value = settings.calendar?.id || settings.quickTarget?.calendar || '';
+
     paint();
     if (!dialog.open) dialog.showModal();
     libraries ||= prepareLibraries().finally(() => { libraries = undefined; });
@@ -191,7 +187,7 @@
     if (config.clientId !== settings.clientId || config.project !== settings.project || config.apiKey !== settings.apiKey) {
       delete settings.folder;
       delete settings.calendar;
-      calendarInput.value = settings.quickTarget?.calendar || '';
+
       session = null;
     }
     try {
@@ -205,7 +201,7 @@
     try {
       const client = window.google.accounts.oauth2.initTokenClient({
         client_id:config.clientId,
-        scope:scopes.join(' '),
+        scope:[...scopes, ...(!settings.quickTarget && !settings.calendar ? [calendarListScope] : [])].join(' '),
         include_granted_scopes:false,
         login_hint:email || undefined,
         callback:async response => {
@@ -224,7 +220,7 @@
             if (current.folder && current.folder.account !== account.sub) delete current.folder;
             if (current.calendar && current.calendar.account !== account.sub) delete current.calendar;
             store(current);
-            calendarInput.value = current.calendar?.id || current.quickTarget?.calendar || '';
+
             session = {token:response.access_token, expires:Date.now() + Number(response.expires_in) * 1000, account:account.sub, email:account.email};
             hint = current.folder && current.calendar ? 'Можно запустить синхронизацию.' :
               'Проверьте календарь и выберите папку на Диске.';
@@ -234,7 +230,7 @@
             busy = false;
             paint();
           }
-          if (freshSession()) await finishConnection();
+          if (freshSession()) await finishConnection(window.google.accounts.oauth2.hasGrantedAllScopes(response, calendarListScope));
         },
         error_callback:() => {
           busy = false;
@@ -254,30 +250,6 @@
     report('Сеанс Google завершён.');
   });
 
-  calendarInput.addEventListener('input', paint);
-  calendarForm.addEventListener('submit', async event => {
-    event.preventDefault();
-    if (!freshSession() || busy || readSettings().account) return;
-    const id = calendarInput.value.trim();
-    const account = session.account;
-    busy = true;
-    report('Проверяю календарь…');
-    try {
-      const calendar = await window.panelGoogleMirror.verifyCalendar(request, id, panelName);
-      const settings = readSettings();
-      if (settings.account || session?.account !== account) throw new Error('Подключите календарь заново.');
-      settings.calendar = {...calendar,account};
-      store(settings);
-      hint = settings.folder ? 'Календарь проверен. Можно запустить синхронизацию.' :
-        'Календарь проверен. Выберите папку на Диске.';
-    } catch (error) {
-      hint = error.message || 'Не удалось проверить календарь.';
-    } finally {
-      busy = false;
-      paint();
-    }
-  });
-
   async function getFolder(id, acceptMissing = false) {
     const response = await request('https://www.googleapis.com/drive/v3/files/' +
       encodeURIComponent(id) + '?fields=id,name,mimeType,trashed,capabilities(canAddChildren)', {},
@@ -291,9 +263,8 @@
     return {id:folder.id, name:folder.name, account:session.account};
   }
 
-  async function finishConnection() {
+  async function finishConnection(canFindCalendar) {
     const current = readSettings();
-    if (!current.quickTarget && !current.account) return;
     if (current.account) {
       await synchronize();
       return;
@@ -301,10 +272,19 @@
     busy = true;
     report('Проверяю календарь и папку…');
     try {
-      const calendar = await window.panelGoogleMirror.verifyCalendar(request, current.quickTarget.calendar, panelName);
-      current.calendar = {...calendar,account:session.account};
-      calendarInput.value = calendar.id;
-      if (!current.folder) {
+      if (!current.calendar) {
+        const mirror = window.panelGoogleMirror;
+        let calendar;
+        if (current.quickTarget) {
+          calendar = await mirror.verifyCalendar(request, current.quickTarget.calendar, panelName);
+        } else {
+          if (!canFindCalendar) throw new Error('Для поиска календаря разрешите Google доступ к списку календарей или откройте ссылку подключения.');
+          calendar = await mirror.findCalendar(request, panelName);
+        }
+        current.calendar = {...calendar,account:session.account};
+      }
+
+      if (!current.folder && current.quickTarget) {
         const folder = await getFolder(current.quickTarget.folder, true);
         if (folder) current.folder = folder;
       }
@@ -364,7 +344,7 @@
             paint();
           }
           const current = readSettings();
-          if (selected && current.quickTarget && current.calendar) await synchronize();
+          if (selected && current.calendar) await synchronize();
         }).build().setVisible(true);
       dialog.close();
     } catch {
@@ -385,8 +365,7 @@
         const settings = readSettings();
         if (!settings.folder || settings.folder.account !== session.account ||
             settings.calendar?.account !== session.account ||
-            (settings.account && settings.account !== session.account) ||
-            (!automatic && settings.calendar.id !== calendarInput.value.trim())) {
+            (settings.account && settings.account !== session.account)) {
           throw new Error('Войдите в нужный аккаунт, проверьте календарь и выберите папку.');
         }
         // Read a fresh snapshot after taking the lock. Existing local entries are included.
