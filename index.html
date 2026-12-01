@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#fafcf9">
+<title>03 · Работа</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./style.css">
+<script src="./app.js" defer></script>
+</head>
+<body>
+<header><button class="brand" type="button" data-nav="overview" aria-label="Работа, раздел «Обзор»"><span class="mark" aria-hidden="true">03</span> Работа</button></header>
+<main id="screen"></main>
+<nav aria-label="Разделы"></nav>
+<dialog id="editor" aria-labelledby="editor-heading">
+  <form id="edit-form">
+    <div class="top"><h2 id="editor-heading"></h2><button type="button" class="link" id="cancel">Отмена</button></div>
+    <label>Название<input name="title" required maxlength="160"></label>
+    <div id="event-fields">
+      <label>Дата<input type="date" name="date"></label>
+      <label class="check"><input type="checkbox" name="allDay"> Весь день</label>
+      <div class="times"><label>Начало<input type="time" name="start"></label><label>Конец<input type="time" name="end"></label></div>
+    </div>
+    <label><span id="text-label">Текст</span><textarea name="body" rows="5"></textarea></label>
+    <p class="error" id="form-error" role="alert" hidden></p>
+    <div class="top actions"><button type="button" id="remove" class="danger">Удалить</button><button class="primary">Сохранить</button></div>
+  </form>
+</dialog>
+<p id="status" role="status" hidden></p>
+</body>
+</html>
