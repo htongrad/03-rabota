@@ -90,7 +90,7 @@ function overview() {
   const next = all.find(e => e.date > key || (e.date === key && (e.allDay || (e.end || e.start) >= now)));
   const remaining = all.filter(e => e.date === key && e.id !== next?.id && !e.allDay && e.start >= now);
   const recent = notes().slice(0, 2);
-  return `<h1>Обзор</h1><p class="sub">${fullDate(key)}</p>
+  return `<div class="top"><h1>Обзор</h1><button class="link" data-google-open>Google</button></div><p class="sub">${fullDate(key)}</p>
     ${next ? `<button class="hero" data-edit="events" data-id="${html(next.id)}">
       <span class="hero-label">Ближайшее событие</span><strong>${html(next.title)}</strong>
       <span class="muted">${next.date === key ? 'Сегодня' : briefDate(next.date)} · ${next.allDay ? 'Весь день' : html(next.start + (next.end ? '–' + next.end : ''))}</span>
@@ -194,6 +194,7 @@ function commit(items) {
     if (!storageReady) throw new Error('Storage unavailable');
     localStorage.setItem(storageKey, JSON.stringify(updated));
     data = updated;
+    window.dispatchEvent(new CustomEvent('panel-data-changed'));
     return true;
   } catch {
     fail('Сохранить не удалось. Проверьте доступность хранилища Chrome.');
@@ -248,6 +249,7 @@ form.addEventListener('submit', event => {
   notify('Сохранено');
 });
 
+window.addEventListener('panel-google-error', () => notify('Синхронизация с Google приостановлена.'));
 window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
 render();
 if (!storageReady) notify('Данные недоступны. Проверьте хранилище Chrome.', true);

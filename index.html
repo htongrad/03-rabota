@@ -9,6 +9,8 @@
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="./style.css">
 <script src="./app.js" defer></script>
+<script src="./google-mirror.js" defer></script>
+<script src="./google-sync.js" defer></script>
 </head>
 <body>
 <header><button class="brand" type="button" data-nav="overview" aria-label="Работа, раздел «Обзор»"><span class="mark" aria-hidden="true">03</span> Работа</button></header>
@@ -27,6 +29,39 @@
     <p class="error" id="form-error" role="alert" hidden></p>
     <div class="top actions"><button type="button" id="remove" class="danger">Удалить</button><button class="primary">Сохранить</button></div>
   </form>
+</dialog>
+<dialog id="google-dialog" aria-labelledby="google-heading">
+  <div class="top"><h2 id="google-heading">Синхронизация с Google</h2><button class="link" id="google-close">Закрыть</button></div>
+  <div class="google-details">
+    <dl>
+      <dt>Аккаунт</dt><dd id="google-account"></dd>
+      <dt>Календарь</dt><dd id="google-calendar-name"></dd>
+      <dt>Папка на Диске</dt><dd id="google-destination"></dd>
+      <dt>Последняя синхронизация</dt><dd id="google-last"></dd>
+    </dl>
+    <p class="muted">События передаются в Календарь, а каждая синхронизация создаёт на Диске отдельную копию событий и заметок с датой.</p>
+    <form id="google-form" autocomplete="off">
+      <details>
+        <summary>Настройки Google Cloud</summary>
+        <div class="google-fields">
+          <label>OAuth Client ID<input name="clientId" spellcheck="false" autocapitalize="off"></label>
+          <label>Номер проекта<input name="project" inputmode="numeric"></label>
+          <label>API-ключ для выбора папки<input name="apiKey" spellcheck="false" autocapitalize="off" type="password"></label>
+        </div>
+      </details>
+    </form>
+    <form id="google-calendar-form">
+      <label>Идентификатор календаря «Работа»<input name="calendarId" placeholder="…@group.calendar.google.com" type="email" required spellcheck="false" autocapitalize="off" disabled></label>
+      <button class="link" id="google-calendar-check" disabled>Проверить календарь</button>
+    </form>
+    <div class="google-actions">
+      <button class="primary" type="button" id="google-connect" disabled>Подключить Google</button>
+      <button class="link" type="button" id="google-folder" disabled>Выбрать папку</button>
+      <button class="primary" type="button" id="google-run" disabled>Синхронизировать</button>
+      <button class="link" type="button" id="google-disconnect" hidden>Завершить сеанс</button>
+    </div>
+    <p class="muted" id="google-message" role="status"></p>
+  </div>
 </dialog>
 <p id="status" role="status" hidden></p>
 </body>
