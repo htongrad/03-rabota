@@ -16,7 +16,8 @@ window.panelFinance = (() => {
     {id:'bar', name:'Мотивация за план бара', timing:'Раз в месяц'}
   ];
   const blockTypes = {
-    hours:{title:'Факт и норма часов', hint:'Отметь каждый прошедший рабочий день. Если часов не было, запиши 0. Норма — будни по графику, включая праздничные даты.'},
+    schedule:{title:'График работы', hint:'Нажми дату, чтобы поменять длительность смены, отметить выходной или внести факт. Для переноса выходного сделай один день выходным и назначь смену на другой. Точка под датой означает, что факт уже внесён.'},
+    hours:{title:'Факт и норма часов', hint:'Норма 5/2 — будни, включая праздники. План учитывает смены и выходные из «Графика работы». Для прошедшего рабочего дня отметь факт, даже если отработал 0 часов.'},
     pay:{title:'Оклад и старая ставка', hint:'Суммы сравниваются на руки. Умножаем фактические часы на старую ставку и сравниваем с окладом. Чаевые и мотивация идут в поступления.'},
     receipts:{title:'Поступления', hint:'По дате выплаты считаем, сколько пришло в выбранном месяце. По периоду видно, за какой месяц заплатили. Если зарплата и чаевые пришли вместе, внеси их отдельными суммами.'}
   };
@@ -45,43 +46,61 @@ window.panelFinance = (() => {
     return Number(rubles) * 100 + Number(change.padEnd(2, '0'));
   }
 
-  function weekdayKeys(period) {
-    const [year, month] = period.split('-').map(Number);
-    const count = new Date(Date.UTC(year, month, 0)).getUTCDate();
-    return Array.from({length:count}, (_, index) => {
-      const day = index + 1;
-      const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
-      return weekday && weekday < 6 ? period + '-' + String(day).padStart(2, '0') : null;
-    }).filter(Boolean);
+  function baseMinutes(date, settings) {
+    if (settings && date.slice(0, 7) < settings.hourlyStart) return 0;
+    const weekday = new Date(date + 'T12:00Z').getUTCDay();
+    return weekday >= 1 && weekday <= 5 ? (settings?.dailyMinutes ?? 720) : 0;
   }
 
-  function summarize(period, today, settings, entries) {
+  const scheduledMinutes = (date, settings, schedule) => schedule[date] ?? baseMinutes(date, settings);
+
+  function summarize(period, today, settings, entries, schedule = {}) {
     const active = Boolean(settings && period >= settings.hourlyStart);
     const salary = active && period >= settings.salaryStart;
-    const workDays = active ? weekdayKeys(period) : [];
-    const throughToday = workDays.filter(date => date <= today);
+    const [year, month] = period.split('-').map(Number);
+    const count = new Date(year, month, 0).getDate();
+    const dates = Array.from({length:count}, (_, index) => period + '-' + String(index + 1).padStart(2, '0'));
     const shifts = entries.filter(entry => entry.form === 'hours' && entry.values.date?.slice(0, 7) === period);
     const recorded = new Set(shifts.map(entry => entry.values.date));
     const actual = shifts.reduce((sum, entry) => sum + entry.values.minutes, 0);
-    const missed = throughToday.filter(date => !recorded.has(date)).length;
-    const plannedMinutes = active ? settings.dailyMinutes : 0;
-    const periodNorm = workDays.length * plannedMinutes;
-    const normToDate = throughToday.length * plannedMinutes;
-    const forecast = actual + workDays.filter(date => !recorded.has(date)).length * plannedMinutes;
+    let periodNorm = 0;
+    let normToDate = 0;
+    let revised = false;
+    let plan = 0;
+    let planToDate = 0;
+    let forecast = actual;
+    let missed = 0;
+    for (const date of dates) {
+      const base = baseMinutes(date, settings);
+      const minutes = schedule[date] ?? base;
+      revised ||= minutes !== base;
+      periodNorm += base;
+      plan += minutes;
+      if (date <= today) {
+        normToDate += base;
+        planToDate += minutes;
+      }
+      if (!recorded.has(date)) {
+        forecast += minutes;
+        if (date <= today && minutes > 0) missed += 1;
+      }
+    }
     const oldPay = active ? Math.round(actual * settings.rate / 60) : 0;
     const threshold = salary ? settings.salary * 60 / settings.rate : 0;
     const receipts = entries.filter(entry => entry.form === 'receipt');
     const paid = receipts.filter(entry => entry.values.date?.slice(0, 7) === period);
     const attributed = receipts.filter(entry => entry.values.period === period);
-    return {active, salary, actual, periodNorm, normToDate, forecast, oldPay, threshold, missed, shifts, paid, attributed};
+    return {active, salary, actual, periodNorm, normToDate, plan, planToDate, revised, forecast, oldPay, threshold, missed, shifts, paid, attributed};
   }
 
-  function difference(value, positive, negative, show) {
-    return value === 0 ? 'Ровно по норме' : (value > 0 ? positive : negative) + ' ' + show(Math.abs(value));
+  function difference(value, against) {
+    if (value === 0) return against === 'план' ? 'Ровно по плану' : 'Ровно по норме';
+    const target = against === 'план' ? 'плана' : 'нормы';
+    return duration(Math.abs(value)) + (value > 0 ? ' сверх ' : ' до ') + target;
   }
 
   function renderBlock(type, summary, settings, period, today) {
-    const {active, salary, actual, periodNorm, normToDate, forecast, oldPay, threshold, missed, shifts, paid, attributed} = summary;
+    const {active, salary, actual, periodNorm, normToDate, plan, planToDate, revised, forecast, oldPay, threshold, missed, shifts, paid, attributed} = summary;
     if (type === 'receipts') {
       const sum = entries => entries.reduce((total, entry) => total + entry.values.amount, 0);
       return `<strong class="finance-value">${paid.length ? money(sum(paid)) : 'Поступлений нет'}</strong>
@@ -96,12 +115,15 @@ window.panelFinance = (() => {
     if (!active) return `<p class="muted">${settings ? 'Месяц до начала работы.' : 'Заполни настройки расчёта.'}</p>`;
     const currentPeriod = period === today.slice(0, 7);
     if (type === 'hours') {
-      return `<strong class="finance-value">${shifts.length ? duration(actual) + ' <small>из ' + duration(periodNorm) + ' за месяц</small>' :
-        `${duration(periodNorm)} <small>норма за месяц</small>`}</strong>
-        ${shifts.length ? `<span class="finance-tag">${currentPeriod ? 'На сегодня · ' : ''}${difference(actual - normToDate, 'сверх нормы', 'до нормы', duration)}</span>` :
+      const differenceText = difference(actual - planToDate, revised ? 'план' : 'норма');
+      return `<strong class="finance-value">${shifts.length ? duration(actual) + ' <small>из ' + duration(plan) + ' за месяц</small>' :
+        `${duration(plan)} <small>${revised ? 'план' : 'норма'} за месяц</small>`}</strong>
+        ${revised ? `<p class="muted">Норма 5/2 за месяц — ${duration(periodNorm)}.${
+          shifts.length && planToDate !== normToDate ? ` По 5/2${currentPeriod ? ' на сегодня' : ''} — ${difference(actual - normToDate, 'норма').toLowerCase()}.` : ''}</p>` : ''}
+        ${shifts.length ? `<span class="finance-tag">${currentPeriod ? 'На сегодня · ' : ''}${differenceText}</span>` :
           '<p class="muted">Часы ещё не внесены.</p>'}
-        ${currentPeriod ? `<p class="muted">Норма на сегодня: ${duration(normToDate)}. Прогноз по графику: ${duration(forecast)}.</p>` : ''}
-        ${missed ? `<p class="muted">Будней без записи: ${missed}. ${currentPeriod ? 'В прогнозе им засчитаны часы по графику.' : 'Итог по часам предварительный.'}</p>` : ''}`;
+        ${currentPeriod ? `<p class="muted">${revised ? 'План' : 'Норма'} на сегодня — ${duration(planToDate)}. Прогноз по графику — ${duration(forecast)}.</p>` : ''}
+        ${missed ? `<p class="muted">Смен без отметки — ${missed}. ${currentPeriod ? 'В прогнозе учтена плановая длительность.' : 'Итог по часам предварительный.'}</p>` : ''}`;
     }
     if (!salary) {
       return `<strong class="finance-value">${shifts.length ? money(oldPay) : '—'}</strong>
@@ -116,5 +138,5 @@ window.panelFinance = (() => {
       ${currentPeriod ? `<p class="muted">По прогнозу часов старая ставка дала бы ${money(Math.round(forecast * settings.rate / 60))}.</p>` : ''}`;
   }
 
-  return {blockTypes, defaults, duration, money, readKopecks, summarize, renderBlock};
+  return {blockTypes, defaults, duration, money, readKopecks, baseMinutes, scheduledMinutes, summarize, renderBlock};
 })();

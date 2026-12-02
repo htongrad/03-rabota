@@ -107,14 +107,20 @@ function overview() {
     <div class="google-settings"><button type="button" class="link" data-google-open>Настройки Google</button></div>`;
 }
 
+const weekdays = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+
+function monthDays(date) {
+  const offset = (date.getDay() + 6) % 7;
+  const count = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+  return Array.from({length: Math.ceil((offset + count) / 7) * 7}, (_, index) =>
+    new Date(date.getFullYear(), date.getMonth(), index - offset + 1, 12));
+}
+
 function calendarView() {
   const all = events();
   const marked = new Set(all.map(e => e.date));
   const monthLabel = capital(month.toLocaleDateString('ru', {month:'long'})) + ' ' + month.getFullYear();
-  const offset = (month.getDay() + 6) % 7;
-  const count = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
-  const cells = Array.from({length: Math.ceil((offset + count) / 7) * 7}, (_, index) => {
-    const day = new Date(month.getFullYear(), month.getMonth(), index - offset + 1, 12);
+  const cells = monthDays(month).map(day => {
     const key = dateKey(day);
     return `<button class="day${day.getMonth() !== month.getMonth() ? ' out' : ''}${marked.has(key) ? ' has-events' : ''}"
       data-day="${key}" aria-label="${fullDate(key)}${marked.has(key) ? ', есть события' : ''}"
@@ -125,7 +131,7 @@ function calendarView() {
     <div class="top month-top"><h2>${monthLabel}</h2><div class="arrows">
       <button data-month="-1" aria-label="Предыдущий месяц">‹</button><button data-month="1" aria-label="Следующий месяц">›</button>
     </div></div><div class="month" aria-label="${monthLabel}">
-      ${['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].map(d => `<span class="weekday">${d}</span>`).join('')}${cells}
+      ${weekdays.map(d => `<span class="weekday">${d}</span>`).join('')}${cells}
     </div>
     <section class="section"><div class="top"><h2>${fullDate(selected)}</h2>
       ${selected === today() ? '<span class="muted">Сегодня</span>' : '<button class="link" data-today>Сегодня</button>'}
@@ -262,7 +268,7 @@ form.addEventListener('submit', event => {
   notify('Сохранено');
 });
 
-window.panelSections.init({today, dateKey, render, notify});
+window.panelSections.init({today, dateKey, fullDate, monthDays, weekdays, render, notify});
 window.addEventListener('panel-sync-status', event => notify(event.detail));
 window.addEventListener('panel-google-error', () => notify('Синхронизация с Google приостановлена.'));
 window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });

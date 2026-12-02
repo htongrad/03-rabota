@@ -13,9 +13,19 @@ window.panelSections = (() => {
 
   function read() {
     const raw = localStorage.getItem(key);
-    if (!raw) return {sections:[structuredClone(finance.defaults)], entries:[], pay:null, backup:false};
+    if (!raw) return {version:2, sections:[structuredClone(finance.defaults)], entries:[], pay:null, schedule:{}};
     const stored = JSON.parse(raw);
     if (!Array.isArray(stored.sections) || !Array.isArray(stored.entries)) throw Error('Записи разделов недоступны.');
+    if (stored.version !== 2) {
+      const current = stored.sections.find(section => section.id === 'finance');
+      if (current && !current.blocks.some(block => block.type === 'schedule')) {
+        const calendar = finance.defaults.blocks.find(block => block.type === 'schedule');
+        current.blocks.unshift({...calendar});
+      }
+      stored.version = 2;
+      stored.schedule = {};
+      delete stored.backup;
+    }
     return stored;
   }
 
@@ -24,6 +34,7 @@ window.panelSections = (() => {
       const current = read();
       change(current);
       localStorage.setItem(key, JSON.stringify(current));
+      window.dispatchEvent(new CustomEvent('panel-data-changed'));
     };
     return navigator.locks ? navigator.locks.request(key, write) : Promise.resolve().then(write);
   }
@@ -61,7 +72,7 @@ window.panelSections = (() => {
   function mainList(state) {
     return `<h1>Разделы</h1><div class="cards section">${state.sections.map(section =>
       `<button type="button" class="note" data-nav="${url(section.id)}"><strong>${esc(section.title)} ›</strong></button>`).join('')}</div>
-      <div class="section-tools">${action('new-section', '+ Раздел', '', 'primary')}${action('backup', 'Резервная копия разделов')}</div>`;
+      <div class="section-tools">${action('new-section', '+ Раздел', '', 'primary')}</div>`;
   }
 
   function entryValues(entry, form) {
@@ -90,6 +101,27 @@ window.panelSections = (() => {
     }).join('');
   }
 
+  function scheduleCalendar(state, summary, today) {
+    const recorded = new Set(summary.shifts.map(entry => entry.values.date));
+    const days = ui.monthDays(new Date(period + '-01T12:00'));
+    const cells = days.map(day => {
+      const date = ui.dateKey(day);
+      if (date.slice(0, 7) !== period) return '<span aria-hidden="true"></span>';
+      const planned = finance.scheduledMinutes(date, state.pay, state.schedule);
+      const revised = planned !== finance.baseMinutes(date, state.pay);
+      const label = ui.fullDate(date) + ' · ' + (planned ? 'план ' + finance.duration(planned) : 'выходной') +
+        (recorded.has(date) ? ' · факт внесён' : '');
+      const short = planned % 60 ? Math.floor(planned / 60) + ':' + String(planned % 60).padStart(2, '0') :
+        planned ? planned / 60 + ' ч' : '—';
+      return `<button type="button" class="day${planned ? '' : ' schedule-off'}${revised ? ' schedule-revised' : ''}${recorded.has(date) ? ' has-events' : ''}"
+        data-sections-action="edit-day" data-value="${date}" aria-label="${esc(label)}" ${date === today ? 'aria-current="date"' : ''}>
+        <strong>${day.getDate()}</strong><small>${short}</small></button>`;
+    }).join('');
+    return `<div class="month schedule-grid" aria-label="График · ${monthTitle(period)}">
+      ${ui.weekdays.map(day => `<span class="weekday">${day}</span>`).join('')}${cells}</div>
+      <p class="muted schedule-caption">Часы в клетке — план. Точка — факт внесён.</p>`;
+  }
+
   function render(hash) {
     try {
       const state = read();
@@ -99,7 +131,7 @@ window.panelSections = (() => {
       period ??= today.slice(0, 7);
       const entries = forSection(state, section);
       const isFinance = section.id === 'finance';
-      const totals = isFinance ? finance.summarize(period, today, state.pay, entries) : null;
+      const totals = isFinance ? finance.summarize(period, today, state.pay, entries, state.schedule) : null;
       const monthPicker = isFinance ? `<div class="finance-month">
         ${action('month', '‹', '-1', 'month-arrow', 'Предыдущий месяц')}
         <strong>${monthTitle(period)}</strong>
@@ -112,6 +144,7 @@ window.panelSections = (() => {
         const heading = `<div class="top"><h2>${esc(block.title)}</h2>${hint(block.title, block.hint)}</div>`;
         const details = block.type === 'text' ? `<p class="section-text">${esc(block.content)}</p>` :
           block.type === 'records' ? entryList(visibleEntries, section) :
+          block.type === 'schedule' ? scheduleCalendar(state, totals, today) :
           finance.renderBlock(block.type, totals, state.pay, period, today);
         return `<section class="section-card${block.type === 'pay' ? ' finance-pay' : ''}">${heading}${details}</section>`;
       }).join('');
@@ -181,14 +214,6 @@ window.panelSections = (() => {
       });
   }
 
-  function backupSettings() {
-    const state = read();
-    edit('Резервная копия разделов', 'Если включить копирование, настройки, формы и записи новых разделов попадут в датированные JSON-копии в папке панели на Google Диске.',
-      `<p class="muted">Финансовые записи хранятся на устройстве. Включи копию, если хочешь сохранять их и в папке «03 РАБОТА».</p>
-      ${checkBox('Добавлять разделы в копии Google Диска', 'backup', state.backup)}`,
-      values => store(current => { current.backup = values.has('backup'); }));
-  }
-
   function standardInput(field, value) {
     const {id, label, required, type} = field;
     const attrs = `name="${id}" ${required ? 'required' : ''}`;
@@ -233,7 +258,48 @@ window.panelSections = (() => {
     return raw;
   }
 
-  function editEntry(formId, entryId) {
+  function updateSchedule(date, minutes) {
+    return store(state => {
+      if (minutes === null || minutes === finance.baseMinutes(date, state.pay)) delete state.schedule[date];
+      else state.schedule[date] = minutes;
+    });
+  }
+
+  function editDay(date) {
+    if (!datePattern.test(date)) return;
+    const state = read();
+    const planned = finance.scheduledMinutes(date, state.pay, state.schedule);
+    const base = finance.baseMinutes(date, state.pay);
+    const hoursForm = currentSection(state, 'finance').forms.find(form => form.id === 'hours');
+    const fact = state.entries.find(entry => entry.section === 'finance' && entry.form === 'hours' && entry.values.date === date);
+    const dateForFact = date <= ui.today() && (fact || enabled(hoursForm));
+    const field = {id:'plan', label:'План смены', type:'duration', required:true};
+    edit(ui.fullDate(date), 'Укажи длительность плановой смены или сделай день выходным. Кнопка «Вернуть 5/2» восстанавливает базовый график на эту дату.',
+      `${standardInput(field, planned)}
+      <p class="muted">По графику 5/2 — ${base ? finance.duration(base) : 'выходной'}.</p>
+      ${fact ? `<p class="muted">Внесено по факту — ${finance.duration(fact.values.minutes)}.</p>` : ''}
+      <div class="section-form-actions">
+        ${planned ? action('day-off', 'Сделать выходным', date, 'section-secondary') : ''}
+        ${Object.hasOwn(state.schedule, date) ? action('reset-day', 'Вернуть 5/2', date, 'section-secondary') : ''}
+        ${dateForFact ? action('day-fact', fact ? 'Открыть факт' : 'Внести факт', date, 'section-secondary') : ''}
+      </div>`, values => updateSchedule(date, validateField(field, values)));
+  }
+
+  function editFact(date) {
+    const state = read();
+    const entry = state.entries.find(item => item.section === 'finance' && item.form === 'hours' && item.values.date === date);
+    return editEntry('hours', entry?.id, date);
+  }
+
+  async function saveDay(date, minutes) {
+    if (!datePattern.test(date)) return;
+    await updateSchedule(date, minutes);
+    dialog.close();
+    ui.render();
+    ui.notify('График сохранён');
+  }
+
+  function editEntry(formId, entryId, selectedDate) {
     const state = read();
     const section = currentSection(state, sectionId());
     const entry = entryId && forSection(state, section).find(item => item.id === entryId);
@@ -244,8 +310,8 @@ window.panelSections = (() => {
         action('delete-entry', 'Удалить запись', entry.id, 'danger'));
     }
     const today = ui.today();
-    const initialDate = period === today.slice(0, 7) ? today : period + '-01';
-    const initial = entry?.values ?? (form.id === 'hours' ? {date:initialDate, minutes:state.pay?.dailyMinutes} :
+    const initialDate = selectedDate ?? (period === today.slice(0, 7) ? today : period + '-01');
+    const initial = entry?.values ?? (form.id === 'hours' ? {date:initialDate, minutes:finance.scheduledMinutes(initialDate, state.pay, state.schedule)} :
       form.id === 'receipt' ? {date:today, period} : {});
     const fields = form.fields.filter(enabled);
     const body = fields.map(field => standardInput(field, initial[field.id])).join('');
@@ -463,7 +529,10 @@ window.panelSections = (() => {
         'rename-section': () => editSection(true),
         constructor: configure,
         'pay-settings': paymentSettings,
-        backup: backupSettings,
+        'edit-day': editDay,
+        'day-off': date => saveDay(date, 0),
+        'reset-day': date => saveDay(date, null),
+        'day-fact': editFact,
         'add-entry': editEntry,
         'edit-entry': entryId => editEntry(null, entryId),
         'view-entry': entryId => editEntry(null, entryId),
@@ -504,8 +573,7 @@ window.panelSections = (() => {
 
   function backupSnapshot() {
     const state = read();
-    if (!state.backup) return null;
-    return JSON.stringify({format:1, sections:state.sections, entries:state.entries, pay:state.pay});
+    return JSON.stringify({format:1, sections:state.sections, entries:state.entries, pay:state.pay, schedule:state.schedule});
   }
 
   return {isRoute, render, init, backupSnapshot};
