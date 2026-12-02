@@ -1,0 +1,101 @@
+body:has(.has-finance-view) header { background: #28231d; color: #fff9eb; border-color: #3b342a; }
+body:has(.has-finance-view) .sync-control { background: #453a29; color: #ffe9b8; }
+nav { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.has-sections-view h1 { margin-bottom: 14px; }
+.has-sections-view h1, .section-card, .section-tools, #section-dialog h2, #section-help h2 { overflow-wrap: anywhere; }
+.finance-month {
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  align-items: center;
+  text-align: center;
+  border-radius: 12px;
+  background: #eeece4;
+}
+.month-arrow { min-height: 44px; font-size: 24px; color: var(--accent-ink); }
+.section-card {
+  margin-top: 12px;
+  display: grid;
+  gap: 7px;
+  border: 1px solid #e6decb;
+  background: var(--surface);
+  border-radius: 16px;
+  padding: 10px 14px 14px;
+}
+.section-card .top h2 { font-size: 15px; }
+.section-card .muted { line-height: 1.4; }
+.finance-pay { background: #fffaef; border-color: #e9d8ae; }
+.finance-value { font-size: clamp(20px, 6vw, 29px); line-height: 1.18; letter-spacing: -.025em; }
+.finance-value small { font-size: 13px; font-weight: 720; color: var(--muted); letter-spacing: 0; }
+.finance-tag {
+  justify-self: start;
+  color: var(--accent-ink);
+  background: #faedce;
+  padding: 5px 8px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 740;
+}
+.finance-threshold {
+  background: #f5eedf;
+  border-radius: 8px;
+  padding: 7px 9px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.section-hint { display: grid; place-items: center; flex: 0 0 44px; width: 44px; height: 44px; padding: 0; }
+.section-hint span {
+  display:grid; place-items:center; width: 25px; height: 25px;
+  border-radius: 50%; background: #f0eadc; color: var(--accent-ink); font-weight: 750;
+}
+.finance-payouts { margin: 0; font-size: 13px; }
+.finance-payouts div {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid #ecE6d8;
+  padding: 6px 0;
+}
+.finance-payouts dd { margin: 0; text-align: right; white-space: nowrap; overflow-wrap: normal; }
+.finance-payouts small { display: block; font-size: 11px; }
+.section-tools, .section-form-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.section-form-actions > button { flex: 1 1 130px; white-space: normal; overflow-wrap: anywhere; }
+.section-secondary {
+  min-height: 44px;
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 740;
+  border-radius: 11px;
+  border: 1px solid #e6decb;
+  background: var(--surface);
+  color: var(--ink);
+}
+.section-history { padding-block: 0; }
+.section-history summary { cursor: pointer; min-height: 44px; align-content: center; font-size: 14px; font-weight: 720; }
+.section-history[open] { padding-bottom: 12px; }
+.section-entry { margin: 0; border-top: 1px solid var(--line); padding-block: 3px 8px; overflow-wrap: anywhere; }
+.section-entry dl { margin: 0; }
+.section-entry dt { margin-top: 6px; font-size: 12px; color: var(--muted); }
+.section-entry dd { margin: 1px 0 0; font-size: 14px; white-space: pre-wrap; }
+.section-text, #section-help p { white-space: pre-wrap; line-height: 1.45; }
+#section-help p { margin-top: 9px; overflow-wrap: anywhere; }
+#section-dialog form { gap: 9px; }
+#section-dialog select {
+  max-width: 100%; width: 100%; min-height: 44px; border: 1px solid #aebfb4;
+  border-radius: 9px; background: var(--bg); color: var(--ink); font: inherit; font-size: 16px;
+}
+#section-dialog fieldset { margin: 0; min-width: 0; padding: 6px 0; border: 0; }
+#section-dialog legend { padding: 0; font-size: 14px; font-weight: 650; }
+.section-dialog-help { justify-self: end; margin-top: -6px; }
+.construct-list { border-top: 1px solid var(--line); padding-top: 5px; }
+.construct-list h3 { margin: 5px 0; font-size: 15px; }
+.construct-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.construct-name {
+  flex: 1; min-height: 44px; text-align: left; padding: 0;
+  overflow-wrap: anywhere; font-size: 14px; font-weight: 660;
+}
+.construct-row .link { min-width: 44px; }
+@media (max-width: 340px) {
+  nav span { width: 48px; }
+  .finance-value small { display: block; }
+}

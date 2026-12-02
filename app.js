@@ -1,10 +1,11 @@
 'use strict';
 
-const names = {overview: 'Обзор', calendar: 'Календарь', notes: 'Заметки'};
+const names = {overview: 'Обзор', calendar: 'Календарь', notes: 'Заметки', sections: 'Разделы'};
 const icons = {
   overview: '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4m8-4v4m-7 8h2"/>',
-  notes: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 9h6m-6 4h6m-6 4h4"/>'
+  notes: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 9h6m-6 4h6m-6 4h4"/>',
+  sections: '<path d="M4 5h16M4 12h16M4 19h16M8 3v4m8 3v4m-6 3v4"/>'
 };
 const screen = document.querySelector('#screen');
 const nav = document.querySelector('nav');
@@ -53,7 +54,7 @@ function notify(message, persistent = false) {
 
 function section() {
   const key = location.hash.slice(1);
-  return Object.hasOwn(names, key) ? key : 'overview';
+  return Object.hasOwn(names, key) || window.panelSections.isRoute(key) ? key : 'overview';
 }
 
 function events() {
@@ -139,7 +140,10 @@ function notesView() {
 
 function render() {
   const active = section();
-  const view = {overview, calendar:calendarView, notes:notesView}[active]();
+  const extended = window.panelSections.isRoute(active);
+  const view = extended ? window.panelSections.render(active) : {overview, calendar:calendarView, notes:notesView}[active]();
+  screen.classList.toggle('has-sections-view', extended);
+  screen.classList.toggle('has-finance-view', active === 'section-finance');
   const action = {
     calendar:{kind:'events',label:'Создать событие'},
     notes:{kind:'notes',label:'Создать заметку'}
@@ -149,7 +153,7 @@ function render() {
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
   </button>` : view;
   nav.innerHTML = Object.entries(names).map(([key, title]) =>
-    `<button data-nav="${key}" ${key === active ? 'aria-current="page"' : ''}><span><svg viewBox="0 0 24 24" aria-hidden="true">${icons[key]}</svg></span>${title}</button>`
+    `<button data-nav="${key}" ${key === (extended ? 'sections' : active) ? 'aria-current="page"' : ''}><span><svg viewBox="0 0 24 24" aria-hidden="true">${icons[key]}</svg></span>${title}</button>`
   ).join('');
 }
 
@@ -258,6 +262,7 @@ form.addEventListener('submit', event => {
   notify('Сохранено');
 });
 
+window.panelSections.init({today, dateKey, render, notify});
 window.addEventListener('panel-sync-status', event => notify(event.detail));
 window.addEventListener('panel-google-error', () => notify('Синхронизация с Google приостановлена.'));
 window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });

@@ -1,0 +1,512 @@
+'use strict';
+
+window.panelSections = (() => {
+  const key = 'paneli:03-rabota:sections:v1';
+  const routePrefix = 'section-';
+  const finance = window.panelFinance;
+  const dialog = document.querySelector('#section-dialog');
+  const helpDialog = document.querySelector('#section-help');
+  const editor = dialog.querySelector('form');
+  const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+  const monthPattern = /^\d{4}-(0[1-9]|1[0-2])$/;
+  let ui, period, onSave, saving = false;
+
+  function read() {
+    const raw = localStorage.getItem(key);
+    if (!raw) return {sections:[structuredClone(finance.defaults)], entries:[], pay:null, backup:false};
+    const stored = JSON.parse(raw);
+    if (!Array.isArray(stored.sections) || !Array.isArray(stored.entries)) throw Error('Записи разделов недоступны.');
+    return stored;
+  }
+
+  function store(change) {
+    const write = () => {
+      const current = read();
+      change(current);
+      localStorage.setItem(key, JSON.stringify(current));
+    };
+    return navigator.locks ? navigator.locks.request(key, write) : Promise.resolve().then(write);
+  }
+
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({
+    '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+  }[char]));
+  const id = () => crypto.randomUUID();
+  const url = sectionId => routePrefix + sectionId;
+  const isRoute = hash => hash === 'sections' || hash.startsWith(routePrefix);
+  const sectionId = () => location.hash.slice(routePrefix.length + 1);
+  const currentSection = (state, target) => {
+    const section = state.sections.find(item => item.id === target);
+    if (!section) throw Error('Раздел недоступен.');
+    return section;
+  };
+  const enabled = item => Boolean(item && !item.archived);
+  const forSection = (state, section) => state.entries.filter(entry => entry.section === section.id);
+  const monthTitle = value => {
+    const date = new Date(value + '-01T12:00');
+    const month = date.toLocaleDateString('ru', {month:'long'});
+    return month[0].toUpperCase() + month.slice(1) + ' ' + date.getFullYear();
+  };
+
+  function hint(title, description) {
+    return `<button type="button" class="section-hint" data-section-hint="${esc(description)}" data-hint-title="${esc(title)}"
+      aria-label="Подсказка: ${esc(title)}"><span aria-hidden="true">?</span></button>`;
+  }
+
+  function action(name, label, value = '', className = 'link', aria = '') {
+    return `<button type="button" class="${className}" data-sections-action="${name}" data-value="${esc(value)}"
+      ${aria ? `aria-label="${esc(aria)}"` : ''}>${esc(label)}</button>`;
+  }
+
+  function mainList(state) {
+    return `<h1>Разделы</h1><div class="cards section">${state.sections.map(section =>
+      `<button type="button" class="note" data-nav="${url(section.id)}"><strong>${esc(section.title)} ›</strong></button>`).join('')}</div>
+      <div class="section-tools">${action('new-section', '+ Раздел', '', 'primary')}${action('backup', 'Резервная копия разделов')}</div>`;
+  }
+
+  function entryValues(entry, form) {
+    return form.fields.map(field => {
+      const value = entry.values[field.id];
+      if (value === undefined || value === '') return '';
+      const formatted = {
+        date: () => value.split('-').reverse().join('.'),
+        month: () => monthTitle(value),
+        duration: () => finance.duration(value),
+        money: () => finance.money(value),
+        select: () => field.options.find(option => option.id === value)?.label ?? value
+      }[field.type]?.() ?? value;
+      return `<dt>${esc(field.label)}</dt><dd>${esc(formatted)}</dd>`;
+    }).join('');
+  }
+
+  function entryList(entries, section) {
+    if (!entries.length) return '<p class="empty">Записей пока нет.</p>';
+    return entries.slice().sort((a, b) => String(b.values.date ?? '').localeCompare(a.values.date ?? '') || b.updated - a.updated).map(entry => {
+      const form = section.forms.find(item => item.id === entry.form);
+      if (!form) return '';
+      return `<article class="section-entry"><div class="top"><strong>${esc(form.title)}</strong>
+        ${enabled(form) ? action('edit-entry', 'Изменить', entry.id) : action('view-entry', 'Открыть', entry.id)}</div>
+        <dl>${entryValues(entry, form)}</dl></article>`;
+    }).join('');
+  }
+
+  function render(hash) {
+    try {
+      const state = read();
+      if (hash === 'sections') return mainList(state);
+      const section = currentSection(state, hash.slice(routePrefix.length));
+      const today = ui.today();
+      period ??= today.slice(0, 7);
+      const entries = forSection(state, section);
+      const isFinance = section.id === 'finance';
+      const totals = isFinance ? finance.summarize(period, today, state.pay, entries) : null;
+      const monthPicker = isFinance ? `<div class="finance-month">
+        ${action('month', '‹', '-1', 'month-arrow', 'Предыдущий месяц')}
+        <strong>${monthTitle(period)}</strong>
+        ${action('month', '›', '1', 'month-arrow', 'Следующий месяц')}
+      </div>` : '';
+      const visibleEntries = isFinance ? entries.filter(entry => entry.values.date?.slice(0, 7) === period ||
+        (entry.form === 'receipt' && entry.values.period === period) ||
+        (entry.form !== 'hours' && entry.form !== 'receipt')) : entries;
+      const blocks = section.blocks.map(block => {
+        const heading = `<div class="top"><h2>${esc(block.title)}</h2>${hint(block.title, block.hint)}</div>`;
+        const details = block.type === 'text' ? `<p class="section-text">${esc(block.content)}</p>` :
+          block.type === 'records' ? entryList(visibleEntries, section) :
+          finance.renderBlock(block.type, totals, state.pay, period, today);
+        return `<section class="section-card${block.type === 'pay' ? ' finance-pay' : ''}">${heading}${details}</section>`;
+      }).join('');
+      const setup = isFinance && !state.pay ? `<div class="section-tools">${action('pay-settings', 'Настроить расчёт', '', 'primary')}</div>` : '';
+      return `<h1>${esc(section.title)}</h1>${monthPicker}${setup}${blocks}
+        <div class="section-form-actions">${section.forms.filter(enabled).map((form, index) =>
+          action('add-entry', '+ ' + form.title, form.id, index ? 'section-secondary' : 'primary')).join('')}</div>
+        ${!section.blocks.some(block => block.type === 'records') ? `<details class="section-card section-history">
+          <summary>Записи${visibleEntries.length ? ' · ' + visibleEntries.length : ''}</summary>
+          ${hint('Записи', 'Здесь можно открыть внесённые часы и выплаты. Поступление видно в месяце выплаты и в месяце, к которому оно относится.')}
+          ${entryList(visibleEntries, section)}</details>` : ''}
+        <div class="section-tools">${isFinance && state.pay ? action('pay-settings', 'Настройки расчёта') : ''}
+          ${action('constructor', 'Конструктор раздела')}${action('section-list', 'Все разделы')}</div>`;
+    } catch (error) {
+      return `<h1>Разделы</h1><p class="empty">${esc(error.message || 'Разделы недоступны.')}</p>
+        <button type="button" class="link" data-nav="sections">К списку разделов</button>`;
+    }
+  }
+
+  function edit(title, description, body, save, extras = '', back = null) {
+    onSave = save;
+    const backButton = back ? action(back, 'Назад') : action('close', 'Закрыть');
+    editor.innerHTML = `<div class="top"><h2 id="section-dialog-heading">${esc(title)}</h2>${backButton}</div>
+      ${description ? `<div class="section-dialog-help">${hint(title, description)}</div>` : ''}
+      ${body}<p class="error" data-section-error role="alert" hidden></p>
+      ${extras || save ? `<div class="top actions">${extras}${save ? '<button class="primary">Сохранить</button>' : ''}</div>` : ''}`;
+    if (!dialog.open) dialog.showModal();
+    return true;
+  }
+
+  const fieldTypes = {text:'Короткий текст', textarea:'Длинный текст', number:'Число', date:'Дата', month:'Месяц'};
+  const textBox = (label, name, value = '', limit = 80) =>
+    `<label>${label}<input name="${name}" value="${esc(value)}" maxlength="${limit}" required></label>`;
+  const textArea = (label, name, value = '') =>
+    `<label>${label}<textarea name="${name}" rows="3" maxlength="800" required>${esc(value)}</textarea></label>`;
+  const checkBox = (label, name, value) =>
+    `<label class="check"><input type="checkbox" name="${name}" ${value ? 'checked' : ''}> ${label}</label>`;
+  const option = (value, label, selected) =>
+    `<option value="${esc(value)}" ${selected === value ? 'selected' : ''}>${esc(label)}</option>`;
+  const selectBox = (label, name, options) => `<label>${label}<select name="${name}">${options}</select></label>`;
+  const requiredText = (values, name) => {
+    const text = String(values.get(name) ?? '').trim();
+    if (!text) throw Error('Заполни название или текст подсказки.');
+    return text;
+  };
+
+  function paymentSettings() {
+    const settings = read().pay;
+    edit('Настройки расчёта', 'Введи суммы, которые получаешь на руки. Укажи месяцы начала почасовой оплаты и оклада. График считает понедельник–пятницу, включая праздники.',
+      `<label>Старая ставка на руки, ₽/ч<input name="rate" value="${settings ? settings.rate / 100 : ''}" inputmode="decimal" required></label>
+       <label>Месяц начала почасовой оплаты<input type="month" name="hourlyStart" value="${esc(settings?.hourlyStart)}" required></label>
+       <label>Оклад на руки, ₽/месяц<input name="salary" value="${settings ? settings.salary / 100 : ''}" inputmode="decimal" required></label>
+       <label>Месяц перехода на оклад<input type="month" name="salaryStart" value="${esc(settings?.salaryStart)}" required></label>
+       <label>Часов в рабочем дне<input type="number" name="hours" min="1" max="24" step="1" value="${settings ? settings.dailyMinutes / 60 : 12}" required></label>
+       <p class="muted">Выходные — суббота и воскресенье.</p>`,
+      async values => {
+        const rate = finance.readKopecks(values.get('rate'));
+        const salary = finance.readKopecks(values.get('salary'));
+        const hourlyStart = values.get('hourlyStart');
+        const salaryStart = values.get('salaryStart');
+        const hours = Number(values.get('hours'));
+        if (!rate || !salary) throw Error('Укажи положительные суммы, с точностью до копеек.');
+        if (!monthPattern.test(hourlyStart) || !monthPattern.test(salaryStart) || salaryStart <= hourlyStart) {
+          throw Error('Укажи месяц перехода на оклад позже начала почасовой оплаты.');
+        }
+        await store(state => { state.pay = {rate, salary, hourlyStart, salaryStart, dailyMinutes:hours * 60}; });
+      });
+  }
+
+  function backupSettings() {
+    const state = read();
+    edit('Резервная копия разделов', 'Если включить копирование, настройки, формы и записи новых разделов попадут в датированные JSON-копии в папке панели на Google Диске.',
+      `<p class="muted">Финансовые записи хранятся на устройстве. Включи копию, если хочешь сохранять их и в папке «03 РАБОТА».</p>
+      ${checkBox('Добавлять разделы в копии Google Диска', 'backup', state.backup)}`,
+      values => store(current => { current.backup = values.has('backup'); }));
+  }
+
+  function standardInput(field, value) {
+    const {id, label, required, type} = field;
+    const attrs = `name="${id}" ${required ? 'required' : ''}`;
+    if (type === 'select') {
+      return `<label>${esc(label)}<select ${attrs}><option value="">Выбери вид выплаты</option>
+        ${field.options.map(item => option(item.id, item.label, value)).join('')}</select></label>`;
+    }
+    if (type === 'duration') {
+      const hours = value === undefined ? '' : Math.floor(value / 60);
+      const minutes = value === undefined ? 0 : value % 60;
+      return `<fieldset><legend>${esc(label)}</legend><div class="times">
+        <label>Часы<input type="number" name="${id}" min="0" max="24" step="1" value="${hours}" required></label>
+        <label>Минуты<input type="number" name="${id}-part" min="0" max="59" step="1" value="${minutes}" required></label>
+      </div></fieldset>`;
+    }
+    if (type === 'textarea') return `<label>${esc(label)}<textarea ${attrs} maxlength="2000" rows="3">${esc(value)}</textarea></label>`;
+    const extras = {
+      money:'type="text" inputmode="decimal"',
+      text:'type="text" maxlength="200"',
+      number:'type="number" step="any"',
+      month:'type="month"',
+      date:'type="date"'
+    };
+    return `<label>${esc(label)}<input ${attrs} ${extras[type]} value="${esc(type === 'money' && value !== undefined ? value / 100 : value)}"></label>`;
+  }
+
+  function validateField(field, values) {
+    const raw = String(values.get(field.id) ?? '').trim();
+    if (!raw && !field.required) return '';
+    if (!raw) throw Error('Заполни поле «' + field.label + '».');
+    if (field.type === 'duration') {
+      const duration = Number(raw) * 60 + Number(values.get(field.id + '-part'));
+      if (duration > 1440) throw Error('За день можно внести до 24 часов.');
+      return duration;
+    }
+    if (field.type === 'money') {
+      const amount = finance.readKopecks(raw);
+      if (!amount) throw Error('Укажи положительную сумму, с точностью до копеек.');
+      return amount;
+    }
+    if (field.type === 'number') return Number(raw);
+    return raw;
+  }
+
+  function editEntry(formId, entryId) {
+    const state = read();
+    const section = currentSection(state, sectionId());
+    const entry = entryId && forSection(state, section).find(item => item.id === entryId);
+    if (entryId && !entry) throw Error('Запись уже удалена.');
+    const form = section.forms.find(item => item.id === (entry?.form ?? formId));
+    if (!enabled(form)) {
+      return edit(form.title, form.hint, `<dl class="section-entry">${entryValues(entry, form)}</dl>`, null,
+        action('delete-entry', 'Удалить запись', entry.id, 'danger'));
+    }
+    const today = ui.today();
+    const initialDate = period === today.slice(0, 7) ? today : period + '-01';
+    const initial = entry?.values ?? (form.id === 'hours' ? {date:initialDate, minutes:state.pay?.dailyMinutes} :
+      form.id === 'receipt' ? {date:today, period} : {});
+    const fields = form.fields.filter(enabled);
+    const body = fields.map(field => standardInput(field, initial[field.id])).join('');
+    edit(form.title, form.hint, body || '<p class="empty">Добавь поля этой формы в конструкторе.</p>', fields.length ? async values => {
+      const saved = Object.fromEntries(fields.map(field => [field.id, validateField(field, values)]));
+      if (section.id === 'finance' && form.id === 'hours' && !datePattern.test(saved.date)) throw Error('Укажи дату работы.');
+      if (section.id === 'finance' && form.id === 'receipt' &&
+        (!datePattern.test(saved.date) || !monthPattern.test(saved.period))) throw Error('Укажи дату выплаты и месяц начисления.');
+      if (section.id === 'finance' && ['hours','receipt'].includes(form.id) && saved.date > ui.today()) {
+        throw Error('Фактическую запись можно внести за сегодня или прошедшую дату.');
+      }
+      await store(current => {
+        const activeForm = currentSection(current, section.id).forms.find(item => item.id === form.id);
+        if (!activeForm || !enabled(activeForm) || JSON.stringify(activeForm) !== JSON.stringify(form)) {
+          throw Error('Форма изменилась в другой вкладке. Открой её снова.');
+        }
+        const previous = current.entries.find(item => item.id === entryId);
+        if (entryId && !previous) throw Error('Запись уже удалена.');
+        if (form.id === 'hours' && current.entries.some(item =>
+          item.section === section.id && item.form === 'hours' && item.id !== entryId && item.values.date === saved.date)) {
+          throw Error('Часы за эту дату уже внесены. Их можно изменить в списке записей.');
+        }
+        const record = {id:entryId ?? id(), section:section.id, form:form.id, values:{...previous?.values, ...saved}, updated:Date.now()};
+        current.entries = previous ? current.entries.map(item => item.id === record.id ? record : item) : [...current.entries, record];
+      });
+      if (section.id === 'finance' && form.id === 'hours') period = saved.date.slice(0, 7);
+      if (section.id === 'finance' && form.id === 'receipt') period = saved.period;
+    } : null, entry ? action('delete-entry', 'Удалить запись', entry.id, 'danger') : '');
+  }
+
+  function configure() {
+    const section = currentSection(read(), sectionId());
+    const list = (items, kind, archived = []) => items.map((item, index) =>
+      `<div class="construct-row">${action(kind, item.title, item.id, 'construct-name')}
+        ${index ? action('move-' + kind, '↑', item.id, 'link', 'Поднять: ' + item.title) : ''}</div>`).join('') +
+      archived.map(item => `<div class="construct-row"><span>${esc(item.title)}</span>${action('restore-form', 'Вернуть', item.id)}</div>`).join('');
+    return edit('Конструктор раздела', 'Меняй порядок и состав блоков, редактируй подсказки и формы. Скрытые формы сохраняют ранее внесённые записи.',
+      `${action('rename-section', section.title + ' · изменить название', '', 'section-secondary')}
+        <section class="construct-list"><h3>Блоки</h3>${list(section.blocks, 'block')}${action('block', '+ Блок')}</section>
+        <section class="construct-list"><h3>Формы</h3>${list(section.forms.filter(enabled), 'form', section.forms.filter(form => form.archived))}
+        ${action('form', '+ Форма')}</section>`, null);
+  }
+
+  function editSection(existing) {
+    const section = existing ? currentSection(read(), sectionId()) : null;
+    edit(existing ? 'Название раздела' : 'Новый раздел', 'Раздел появится в списке «Разделы». В конструкторе можно добавить блоки и формы.',
+      textBox('Название', 'title', section?.title), async values => {
+        const title = requiredText(values, 'title');
+        const target = section?.id ?? id();
+        await store(state => {
+          if (section) currentSection(state, target).title = title;
+          else state.sections.push({id:target, title, forms:[],
+            blocks:[{id:id(), type:'records', title:'Записи', hint:'Здесь видны записи, добавленные через формы этого раздела.'}]});
+        });
+        if (section) return configure();
+        dialog.close();
+        location.hash = url(target);
+      }, '', existing ? 'constructor' : null);
+  }
+
+  function editBlock(blockId) {
+    const section = currentSection(read(), sectionId());
+    const block = section.blocks.find(item => item.id === blockId);
+    const types = {
+      text:{title:'Текст', hint:'Здесь можно оставить ориентиры для работы с разделом.'},
+      records:{title:'Записи', hint:'Показывает записи, добавленные через формы этого раздела.'},
+      ...(section.id === 'finance' ? finance.blockTypes : {})
+    };
+    const options = Object.keys(types).filter(type => type === block?.type || ['text','records'].includes(type) ||
+      !section.blocks.some(item => item.type === type));
+    const choice = option('', 'Выбери тип', '') + options.map(type => option(type, types[type].title, block?.type)).join('');
+    edit(block ? 'Настроить блок' : 'Новый блок', 'Для блока можно задать своё название и подсказку. Расчётные блоки обновляются по записям раздела.',
+      `${block ? '' : selectBox('Тип блока', 'type', choice)}
+       ${textBox('Название', 'title', block?.title)}
+       ${textArea('Подсказка', 'hint', block?.hint)}
+       <label data-block-text ${block?.type === 'text' ? '' : 'hidden'}>Текст блока<textarea name="content" rows="4" maxlength="2000">${esc(block?.content)}</textarea></label>`,
+      async values => {
+        const type = block?.type ?? values.get('type');
+        if (!options.includes(type)) throw Error('Выбери тип блока.');
+        const replacement = {id:block?.id ?? id(), type, title:requiredText(values, 'title'), hint:requiredText(values, 'hint')};
+        if (type === 'text') replacement.content = requiredText(values, 'content');
+        await store(state => {
+          const current = currentSection(state, section.id);
+          if (block) current.blocks = current.blocks.map(item => item.id === blockId ? replacement : item);
+          else current.blocks.push(replacement);
+        });
+        return configure();
+      }, block ? action('remove-block', 'Убрать блок', blockId, 'danger') : '', 'constructor');
+    editor.elements.type?.addEventListener('change', event => {
+      const definition = types[event.target.value];
+      if (!definition) return;
+      editor.elements.title.value = definition.title;
+      editor.elements.hint.value = definition.hint;
+      editor.querySelector('[data-block-text]').hidden = event.target.value !== 'text';
+    });
+  }
+
+  function editForm(formId) {
+    const section = currentSection(read(), sectionId());
+    const form = section.forms.find(item => item.id === formId);
+    const fields = form ? `<section class="construct-list"><h3>Поля</h3>${form.fields.filter(enabled).map((field, index) =>
+      `<div class="construct-row">${action('field', field.label + (field.core ? ' · расчёт' : ''), form.id + ' ' + field.id, 'construct-name')}
+      ${index ? action('move-field', '↑', form.id + ' ' + field.id, 'link', 'Поднять: ' + field.label) : ''}</div>`).join('')}
+      ${form.fields.filter(field => field.archived).map(field => `<div class="construct-row"><span>${esc(field.label)}</span>
+      ${action('restore-field', 'Вернуть', form.id + ' ' + field.id)}</div>`).join('')}
+      ${action('field', '+ Поле', form.id)}</section>` : '';
+    return edit(form ? 'Настроить форму' : 'Новая форма', 'Меняй название, подсказку и поля. Поля с пометкой «расчёт» нужны формулам. Их можно переименовать и переставить.',
+      textBox('Название', 'title', form?.title) + textArea('Подсказка', 'hint', form?.hint) + fields,
+      async values => {
+        const title = requiredText(values, 'title');
+        const description = requiredText(values, 'hint');
+        const target = form?.id ?? id();
+        await store(state => {
+          const current = currentSection(state, section.id);
+          if (form) Object.assign(current.forms.find(item => item.id === target), {title, hint:description});
+          else current.forms.push({id:target, title, hint:description, fields:[]});
+        });
+        return form ? configure() : editForm(target);
+      }, form ? action('archive-form', 'Убрать форму', form.id, 'danger') : '', 'constructor');
+  }
+
+  function editField(value) {
+    const [formId, fieldId] = value.split(' ');
+    const section = currentSection(read(), sectionId());
+    const form = section.forms.find(item => item.id === formId);
+    const field = form.fields.find(item => item.id === fieldId);
+    const kind = field ? '' : selectBox('Тип поля', 'type', Object.entries(fieldTypes).map(([type, label]) => option(type, label)).join(''));
+    edit(field ? 'Настроить поле' : 'Новое поле', 'Название видно при вводе записи. Обязательное поле нужно заполнить перед сохранением.',
+      textBox('Название', 'title', field?.label) + kind + (field?.core ? '<p class="muted">Это поле участвует в расчёте.</p>' : checkBox('Обязательное поле', 'required', field?.required)),
+      async values => {
+        const label = requiredText(values, 'title');
+        const type = field?.type ?? values.get('type');
+        if (!field && !Object.hasOwn(fieldTypes, type)) throw Error('Выбери тип поля.');
+        const replacement = {...field, id:field?.id ?? id(), label, type, required:field?.core || values.has('required')};
+        await store(state => {
+          const activeForm = currentSection(state, section.id).forms.find(item => item.id === formId);
+          if (field) activeForm.fields = activeForm.fields.map(item => item.id === fieldId ? replacement : item);
+          else activeForm.fields.push(replacement);
+        });
+        return editForm(formId);
+      }, field && !field.core ? action('archive-field', 'Убрать поле', value, 'danger') : '', 'back-form');
+    editor.querySelector('[data-sections-action="back-form"]').dataset.value = formId;
+  }
+
+  function moveUp(items, target, visible = () => true) {
+    const index = items.findIndex(item => item.id === target);
+    if (index < 1) return;
+    const previous = items.findLastIndex((item, position) => position < index && visible(item));
+    if (previous >= 0) [items[previous], items[index]] = [items[index], items[previous]];
+  }
+
+  async function changeStructure(operation, value) {
+    const [target, fieldId] = value.split(' ');
+    const section = sectionId();
+    await store(state => {
+      const current = currentSection(state, section);
+      const form = current.forms.find(item => item.id === target);
+      const field = form?.fields.find(item => item.id === fieldId);
+      ({
+        'move-block': () => moveUp(current.blocks, target),
+        'remove-block': () => { current.blocks = current.blocks.filter(item => item.id !== target); },
+        'move-form': () => moveUp(current.forms, target, enabled),
+        'archive-form': () => { form.archived = true; },
+        'restore-form': () => { delete form.archived; },
+        'move-field': () => moveUp(form.fields, fieldId, enabled),
+        'archive-field': () => { if (!field.core) field.archived = true; },
+        'restore-field': () => { delete field.archived; }
+      })[operation]();
+    });
+    ui.render();
+    return operation.endsWith('-field') ? editForm(target) : configure();
+  }
+
+  async function deleteEntry(entryId) {
+    if (!confirm('Удалить эту запись?')) return;
+    await store(state => {
+      state.entries = state.entries.filter(entry => entry.id !== entryId || entry.section !== sectionId());
+    });
+    dialog.close();
+    ui.render();
+    ui.notify('Запись удалена');
+  }
+
+  function changeMonth(value) {
+    const date = new Date(period + '-01T12:00');
+    date.setMonth(date.getMonth() + Number(value));
+    period = ui.dateKey(date).slice(0, 7);
+    ui.render();
+  }
+
+  function report(error) {
+    const output = editor.querySelector('[data-section-error]');
+    if (!dialog.open || !output) return ui.notify(error.message || 'Не удалось сохранить изменения.');
+    output.textContent = error.message || 'Не удалось сохранить изменения.';
+    output.hidden = false;
+  }
+
+  function init(options) {
+    ui = options;
+    document.addEventListener('click', async event => {
+      const button = event.target.closest('button');
+      if (!button) return;
+      if ('sectionHint' in button.dataset) {
+        helpDialog.querySelector('h2').textContent = button.dataset.hintTitle;
+        helpDialog.querySelector('p').textContent = button.dataset.sectionHint;
+        return helpDialog.showModal();
+      }
+      const {sectionsAction:name, value} = button.dataset;
+      if (!name || saving) return;
+      const handlers = {
+        close: () => dialog.close(),
+        month: changeMonth,
+        'section-list': () => { location.hash = 'sections'; },
+        'new-section': () => editSection(false),
+        'rename-section': () => editSection(true),
+        constructor: configure,
+        'pay-settings': paymentSettings,
+        backup: backupSettings,
+        'add-entry': editEntry,
+        'edit-entry': entryId => editEntry(null, entryId),
+        'view-entry': entryId => editEntry(null, entryId),
+        'delete-entry': deleteEntry,
+        block: editBlock,
+        form: editForm,
+        field: editField,
+        'back-form': editForm
+      };
+      try {
+        if (Object.hasOwn(handlers, name)) return await handlers[name](value);
+        await changeStructure(name, value);
+      } catch (error) { report(error); }
+    });
+    helpDialog.querySelector('button').addEventListener('click', () => helpDialog.close());
+    editor.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (!onSave || saving) return;
+      const values = new FormData(editor);
+      const submit = event.submitter;
+      saving = true;
+      if (submit) submit.disabled = true;
+      try {
+        const stay = await onSave(values);
+        if (!stay && dialog.open) dialog.close();
+        ui.render();
+        ui.notify('Сохранено');
+      } catch (error) { report(error); }
+      finally {
+        saving = false;
+        if (submit?.isConnected) submit.disabled = false;
+      }
+    });
+    window.addEventListener('storage', event => {
+      if (event.key === key && isRoute(location.hash.slice(1))) ui.render();
+    });
+  }
+
+  function backupSnapshot() {
+    const state = read();
+    if (!state.backup) return null;
+    return JSON.stringify({format:1, sections:state.sections, entries:state.entries, pay:state.pay});
+  }
+
+  return {isRoute, render, init, backupSnapshot};
+})();

@@ -103,6 +103,7 @@
 
   async function mirrorDrive(api, data, state, save) {
     const contents = {format:1,panel:label,events:data.events,notes:data.notes};
+    if (data.sections) contents.sections = data.sections;
     const bytes = new TextEncoder().encode(JSON.stringify(contents));
     const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
     const signature = Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('');

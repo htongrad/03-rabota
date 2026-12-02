@@ -393,12 +393,15 @@
         // Read a fresh snapshot after taking the lock. Existing local entries are included.
         let raw;
         let data;
+        let sections;
         do {
           raw = localStorage.getItem(dataKey);
           data = JSON.parse(raw) || {events:[],notes:[]};
           if (!Array.isArray(data.events) || !Array.isArray(data.notes)) {
             throw new Error('Не удалось прочитать локальные записи.');
           }
+          sections = window.panelSections?.backupSnapshot() ?? null;
+          if (sections) data.sections = JSON.parse(sections);
           settings.account = session.account;
           settings.email = session.email;
           const save = () => store(settings);
@@ -408,7 +411,8 @@
           await window.panelGoogleMirror.mirrorDrive(api, data, settings, save);
           settings.last = Date.now();
           save();
-        } while (localStorage.getItem(dataKey) !== raw);
+        } while (localStorage.getItem(dataKey) !== raw ||
+          (window.panelSections?.backupSnapshot() ?? null) !== sections);
       };
       if (navigator.locks) await navigator.locks.request(settingsKey, work);
       else await work();

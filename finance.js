@@ -1,0 +1,120 @@
+'use strict';
+
+window.panelFinance = (() => {
+  const formatMoney = new Intl.NumberFormat('ru', {style:'currency', currency:'RUB', maximumFractionDigits:2, minimumFractionDigits:0});
+  const formatChange = new Intl.NumberFormat('ru', {style:'currency', currency:'RUB', minimumFractionDigits:2});
+  const money = kopecks => (kopecks % 100 ? formatChange : formatMoney).format(kopecks / 100);
+  const duration = minutes => {
+    const hours = Math.floor(minutes / 60);
+    const rest = minutes % 60;
+    return [hours ? hours + ' ч' : '', rest || !hours ? rest + ' мин' : ''].filter(Boolean).join(' ');
+  };
+  const payouts = [
+    {id:'salary', name:'Зарплата', timing:'Обычно 5 и 20 числа'},
+    {id:'tips', name:'Чаевые', timing:'В день смены или вместе с зарплатой'},
+    {id:'plan', name:'Мотивация за план', timing:'Отдельным платежом в день зарплаты'},
+    {id:'bar', name:'Мотивация за план бара', timing:'Раз в месяц'}
+  ];
+  const blockTypes = {
+    hours:{title:'Факт и норма часов', hint:'Отметь каждый прошедший рабочий день. Если часов не было, запиши 0. Норма — будни по графику, включая праздничные даты.'},
+    pay:{title:'Оклад и старая ставка', hint:'Суммы сравниваются на руки. Умножаем фактические часы на старую ставку и сравниваем с окладом. Чаевые и мотивация идут в поступления.'},
+    receipts:{title:'Поступления', hint:'По дате выплаты считаем, сколько пришло в выбранном месяце. По периоду видно, за какой месяц заплатили. Если зарплата и чаевые пришли вместе, внеси их отдельными суммами.'}
+  };
+  const defaults = {
+    id:'finance',
+    title:'Личные финансы',
+    blocks:Object.entries(blockTypes).map(([type, definition]) => ({id:type, type, ...definition})),
+    forms:[
+      {id:'hours', title:'Часы', hint:'Запиши фактически отработанное время за дату. Если не работал, укажи 0. Дата может быть будним или выходным днём. За день сохраняется одна запись.', fields:[
+        {id:'date', label:'Дата работы', type:'date', required:true, core:true},
+        {id:'minutes', label:'Отработанное время', type:'duration', required:true, core:true}
+      ]},
+      {id:'receipt', title:'Поступление', hint:'Укажи полученную сумму на руки, день поступления денег и месяц, за который они выплачены.', fields:[
+        {id:'kind', label:'Вид выплаты', type:'select', options:payouts.map(item => ({id:item.id, label:item.name})), required:true, core:true},
+        {id:'amount', label:'Сумма на руки, ₽', type:'money', required:true, core:true},
+        {id:'date', label:'Дата поступления', type:'date', required:true, core:true},
+        {id:'period', label:'Месяц, за который заплатили', type:'month', required:true, core:true}
+      ]}
+    ]
+  };
+
+  function readKopecks(text) {
+    const normalized = String(text).trim().replace(/[ \u00a0\u202f]/g, '').replace(',', '.');
+    if (!/^\d{1,8}(?:\.\d{1,2})?$/.test(normalized)) return null;
+    const [rubles, change = ''] = normalized.split('.');
+    return Number(rubles) * 100 + Number(change.padEnd(2, '0'));
+  }
+
+  function weekdayKeys(period) {
+    const [year, month] = period.split('-').map(Number);
+    const count = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    return Array.from({length:count}, (_, index) => {
+      const day = index + 1;
+      const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+      return weekday && weekday < 6 ? period + '-' + String(day).padStart(2, '0') : null;
+    }).filter(Boolean);
+  }
+
+  function summarize(period, today, settings, entries) {
+    const active = Boolean(settings && period >= settings.hourlyStart);
+    const salary = active && period >= settings.salaryStart;
+    const workDays = active ? weekdayKeys(period) : [];
+    const throughToday = workDays.filter(date => date <= today);
+    const shifts = entries.filter(entry => entry.form === 'hours' && entry.values.date?.slice(0, 7) === period);
+    const recorded = new Set(shifts.map(entry => entry.values.date));
+    const actual = shifts.reduce((sum, entry) => sum + entry.values.minutes, 0);
+    const missed = throughToday.filter(date => !recorded.has(date)).length;
+    const plannedMinutes = active ? settings.dailyMinutes : 0;
+    const periodNorm = workDays.length * plannedMinutes;
+    const normToDate = throughToday.length * plannedMinutes;
+    const forecast = actual + workDays.filter(date => !recorded.has(date)).length * plannedMinutes;
+    const oldPay = active ? Math.round(actual * settings.rate / 60) : 0;
+    const threshold = salary ? settings.salary * 60 / settings.rate : 0;
+    const receipts = entries.filter(entry => entry.form === 'receipt');
+    const paid = receipts.filter(entry => entry.values.date?.slice(0, 7) === period);
+    const attributed = receipts.filter(entry => entry.values.period === period);
+    return {active, salary, actual, periodNorm, normToDate, forecast, oldPay, threshold, missed, shifts, paid, attributed};
+  }
+
+  function difference(value, positive, negative, show) {
+    return value === 0 ? 'Ровно по норме' : (value > 0 ? positive : negative) + ' ' + show(Math.abs(value));
+  }
+
+  function renderBlock(type, summary, settings, period, today) {
+    const {active, salary, actual, periodNorm, normToDate, forecast, oldPay, threshold, missed, shifts, paid, attributed} = summary;
+    if (type === 'receipts') {
+      const sum = entries => entries.reduce((total, entry) => total + entry.values.amount, 0);
+      return `<strong class="finance-value">${paid.length ? money(sum(paid)) : 'Поступлений нет'}</strong>
+        <p class="muted">Получено в выбранном месяце</p>
+        <dl class="finance-payouts">${payouts.map(payout => {
+          const matching = paid.filter(entry => entry.values.kind === payout.id);
+          return `<div><dt>${payout.name}<small class="muted">${payout.timing}</small></dt>
+            <dd>${matching.length ? money(sum(matching)) : '—'}</dd></div>`;
+        }).join('')}</dl>
+        <p class="muted">Получено за этот месяц по периоду начисления: ${money(sum(attributed))}</p>`;
+    }
+    if (!active) return `<p class="muted">${settings ? 'Месяц до начала работы.' : 'Заполни настройки расчёта.'}</p>`;
+    const currentPeriod = period === today.slice(0, 7);
+    if (type === 'hours') {
+      return `<strong class="finance-value">${shifts.length ? duration(actual) + ' <small>из ' + duration(periodNorm) + ' за месяц</small>' :
+        `${duration(periodNorm)} <small>норма за месяц</small>`}</strong>
+        ${shifts.length ? `<span class="finance-tag">${currentPeriod ? 'На сегодня · ' : ''}${difference(actual - normToDate, 'сверх нормы', 'до нормы', duration)}</span>` :
+          '<p class="muted">Часы ещё не внесены.</p>'}
+        ${currentPeriod ? `<p class="muted">Норма на сегодня: ${duration(normToDate)}. Прогноз по графику: ${duration(forecast)}.</p>` : ''}
+        ${missed ? `<p class="muted">Будней без записи: ${missed}. ${currentPeriod ? 'В прогнозе им засчитаны часы по графику.' : 'Итог по часам предварительный.'}</p>` : ''}`;
+    }
+    if (!salary) {
+      return `<strong class="finance-value">${shifts.length ? money(oldPay) : '—'}</strong>
+        <p class="muted">По внесённым часам при ставке ${money(settings.rate)}/ч на руки.</p>`;
+    }
+    const balance = settings.salary - oldPay;
+    const thresholdLabel = Number.isInteger(threshold) ? duration(threshold) : '≈ ' + duration(Math.round(threshold));
+    return `<strong class="finance-value">${money(settings.salary)} <small>оклад на руки</small></strong>
+      <p class="muted">${shifts.length ? `По ${money(settings.rate)}/ч за ${duration(actual)}: ${money(oldPay)}.` : `Старая ставка: ${money(settings.rate)}/ч на руки. Сравнение появится после ввода часов.`}</p>
+      ${shifts.length ? `<span class="finance-tag">${balance === 0 ? 'Суммы равны' : `Оклад ${balance > 0 ? 'выше' : 'ниже'} на ${money(Math.abs(balance))}`}</span>` : ''}
+      <p class="finance-threshold">Часы для равенства сумм: <strong>${thresholdLabel}</strong>.</p>
+      ${currentPeriod ? `<p class="muted">По прогнозу часов старая ставка дала бы ${money(Math.round(forecast * settings.rate / 60))}.</p>` : ''}`;
+  }
+
+  return {blockTypes, defaults, duration, money, readKopecks, summarize, renderBlock};
+})();
