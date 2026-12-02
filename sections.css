@@ -117,3 +117,39 @@ nav { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .schedule-grid .day small { font-size: 10px; white-space: nowrap; }
 .schedule-grid .has-events::after { bottom: 3px; }
 .schedule-caption { margin-top: 4px; }
+.section-index-heading { margin-bottom: 14px; }
+.section-index-heading h1 { margin-bottom: 0; }
+.section-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.section-tile {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 13px;
+  min-height: 132px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 14px;
+  text-align: left;
+  background: var(--surface);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.section-tile-icon {
+  display: grid; place-items: center;
+  width: 43px; height: 43px;
+  border-radius: 12px;
+  background: var(--accent-soft); color: var(--accent-ink);
+}
+.section-tile-icon svg {
+  width: 23px; height: 23px;
+  fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
+}
+.section-tile strong { font-size: 15px; line-height: 1.3; }
+.finance-overview { margin-top: 9px; gap: 8px; }
+.finance-overview-link { font-size: 12px; font-weight: 750; color: var(--accent-ink); }
+.finance-overview-row {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+  border-top: 1px solid var(--line); padding-top: 7px;
+  color: var(--muted); font-size: 12px;
+}
+.finance-overview-row strong { text-align: right; color: var(--ink); font-size: 13px; }

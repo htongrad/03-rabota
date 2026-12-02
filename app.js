@@ -100,6 +100,7 @@ function overview() {
     ${next ? `<section class="section">${subhead('Позже сегодня','calendar','Календарь')}
       ${remaining.length ? remaining.map(eventRow).join('') : '<p class="empty">На сегодня больше ничего не запланировано.</p>'}
     </section>` : ''}
+    ${window.panelSections.renderOverview(key)}
     <section class="section">${subhead('Последние заметки','notes','Все')}
       ${recent.length ? `<div class="cards">${recent.map(noteCard).join('')}</div>` :
         '<p class="empty">Заметок пока нет.</p><button class="primary" data-new="notes">＋ Заметка</button>'}

@@ -69,10 +69,61 @@ window.panelSections = (() => {
       ${aria ? `aria-label="${esc(aria)}"` : ''}>${esc(label)}</button>`;
   }
 
+  const sectionIcons = {
+    folder:{label:'Папка', path:'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'},
+    wallet:{label:'Кошелёк', path:'M20 8H5a2 2 0 0 1 0-4h13v4M3 6v12a2 2 0 0 0 2 2h15V8m0 4h-5a2 2 0 0 0 0 4h5'},
+    calendar:{label:'Календарь', path:'M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm-2 5h18M8 3v4m8-4v4m-7 8h2'},
+    team:{label:'Команда', path:'M15 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm-9 12v-2a6 6 0 0 1 12 0v2M5 7a2.5 2.5 0 0 0 0 5m14-5a2.5 2.5 0 0 1 0 5M3 15a4 4 0 0 0-1 3v1m19-4a4 4 0 0 1 1 3v1'},
+    box:{label:'Запасы', path:'M4 8l8-5 8 5v9l-8 5-8-5zm0 0 8 5 8-5m-8 5v9M8 5.5l8 5'},
+    cup:{label:'Чашка', path:'M4 7h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zm13 1h2a2 2 0 0 1 0 4h-2M3 21h16'},
+    chart:{label:'Диаграмма', path:'M4 4v16h16M8 16v-3m5 3V9m5 7V5'}
+  };
+  const iconKey = section => section?.icon ?? (section?.id === 'finance' ? 'wallet' : 'folder');
+
+  function sectionIcon(section) {
+    const key = iconKey(section);
+    const icon = Object.hasOwn(sectionIcons, key) ? sectionIcons[key] : sectionIcons.folder;
+    return `<span class="section-tile-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="${icon.path}"/></svg></span>`;
+  }
+
   function mainList(state) {
-    return `<h1>Разделы</h1><div class="cards section">${state.sections.map(section =>
-      `<button type="button" class="note" data-nav="${url(section.id)}"><strong>${esc(section.title)} ›</strong></button>`).join('')}</div>
-      <div class="section-tools">${action('new-section', '+ Раздел', '', 'primary')}</div>`;
+    return `<div class="top section-index-heading"><h1>Разделы</h1>${action('new-section', '+ Раздел', '', 'primary')}</div>
+      <div class="section-grid">${state.sections.map(section =>
+        `<button type="button" class="section-tile" data-nav="${url(section.id)}">
+          ${sectionIcon(section)}<strong>${esc(section.title)}</strong></button>`).join('')}</div>`;
+  }
+
+  function renderOverview(today) {
+    try {
+      const state = read();
+      const section = currentSection(state, 'finance');
+      const month = today.slice(0, 7);
+      const summary = finance.summarize(month, today, state.pay, forSection(state, section), state.schedule);
+      const {actual, plan, shifts, salary, oldPay, paid} = summary;
+      const hours = shifts.length ? finance.duration(actual) + ' из ' + finance.duration(plan) : 'План ' + finance.duration(plan);
+      let pay = 'Настроить расчёт';
+      if (state.pay) {
+        pay = 'Часы не внесены';
+        if (salary) pay = shifts.length ? finance.salaryComparison(state.pay.salary, oldPay) : 'Оклад ' + finance.money(state.pay.salary);
+        else if (shifts.length && summary.active) pay = finance.money(oldPay) + ' по ставке';
+      }
+      const blocks = new Set(section.blocks.map(block => block.type));
+      const rows = [
+        ['hours', 'Часы за месяц', hours],
+        ['pay', 'Оплата', pay],
+        ['receipts', 'Поступило за месяц', finance.money(finance.sumReceipts(paid))]
+      ].filter(([type]) => blocks.has(type));
+      if (!rows.length) return '';
+      return `<section class="section">
+        <h2>${esc(section.title)}</h2>
+        <button type="button" class="finance-overview note" data-sections-action="open-current">
+          <span class="top"><strong>${monthTitle(month)}</strong><span class="finance-overview-link">Открыть ›</span></span>
+          ${rows.map(([, label, value]) => `<span class="finance-overview-row"><span>${label}</span><strong>${value}</strong></span>`).join('')}
+        </button>
+      </section>`;
+    } catch {
+      return '';
+    }
   }
 
   function entryValues(entry, form) {
@@ -349,7 +400,7 @@ window.panelSections = (() => {
         ${index ? action('move-' + kind, '↑', item.id, 'link', 'Поднять: ' + item.title) : ''}</div>`).join('') +
       archived.map(item => `<div class="construct-row"><span>${esc(item.title)}</span>${action('restore-form', 'Вернуть', item.id)}</div>`).join('');
     return edit('Конструктор раздела', 'Меняй порядок и состав блоков, редактируй подсказки и формы. Скрытые формы сохраняют ранее внесённые записи.',
-      `${action('rename-section', section.title + ' · изменить название', '', 'section-secondary')}
+      `${action('rename-section', 'Название и иконка', '', 'section-secondary')}
         <section class="construct-list"><h3>Блоки</h3>${list(section.blocks, 'block')}${action('block', '+ Блок')}</section>
         <section class="construct-list"><h3>Формы</h3>${list(section.forms.filter(enabled), 'form', section.forms.filter(form => form.archived))}
         ${action('form', '+ Форма')}</section>`, null);
@@ -357,13 +408,17 @@ window.panelSections = (() => {
 
   function editSection(existing) {
     const section = existing ? currentSection(read(), sectionId()) : null;
-    edit(existing ? 'Название раздела' : 'Новый раздел', 'Раздел появится в списке «Разделы». В конструкторе можно добавить блоки и формы.',
-      textBox('Название', 'title', section?.title), async values => {
+    edit(existing ? 'Название и иконка' : 'Новый раздел', 'Раздел появится в списке «Разделы». В конструкторе можно добавить блоки и формы.',
+      textBox('Название', 'title', section?.title) +
+      selectBox('Иконка', 'icon', Object.entries(sectionIcons).map(([key, info]) => option(key, info.label, iconKey(section))).join('')),
+      async values => {
         const title = requiredText(values, 'title');
+        const icon = values.get('icon');
+        if (!Object.hasOwn(sectionIcons, icon)) throw Error('Выбери иконку.');
         const target = section?.id ?? id();
         await store(state => {
-          if (section) currentSection(state, target).title = title;
-          else state.sections.push({id:target, title, forms:[],
+          if (section) Object.assign(currentSection(state, target), {title, icon});
+          else state.sections.push({id:target, title, icon, forms:[],
             blocks:[{id:id(), type:'records', title:'Записи', hint:'Здесь видны записи, добавленные через формы этого раздела.'}]});
         });
         if (section) return configure();
@@ -524,6 +579,7 @@ window.panelSections = (() => {
       const handlers = {
         close: () => dialog.close(),
         month: changeMonth,
+        'open-current': () => { period = ui.today().slice(0, 7); location.hash = url('finance'); },
         'section-list': () => { location.hash = 'sections'; },
         'new-section': () => editSection(false),
         'rename-section': () => editSection(true),
@@ -567,7 +623,7 @@ window.panelSections = (() => {
       }
     });
     window.addEventListener('storage', event => {
-      if (event.key === key && isRoute(location.hash.slice(1))) ui.render();
+      if (event.key === key && !['#calendar', '#notes'].includes(location.hash)) ui.render();
     });
   }
 
@@ -576,5 +632,5 @@ window.panelSections = (() => {
     return JSON.stringify({format:1, sections:state.sections, entries:state.entries, pay:state.pay, schedule:state.schedule});
   }
 
-  return {isRoute, render, init, backupSnapshot};
+  return {isRoute, render, renderOverview, init, backupSnapshot};
 })();

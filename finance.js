@@ -99,18 +99,25 @@ window.panelFinance = (() => {
     return duration(Math.abs(value)) + (value > 0 ? ' сверх ' : ' до ') + target;
   }
 
+  const sumReceipts = entries => entries.reduce((total, entry) => total + entry.values.amount, 0);
+
+  function salaryComparison(salary, oldPay) {
+    const difference = salary - oldPay;
+    return difference === 0 ? 'Суммы равны' :
+      `Оклад ${difference > 0 ? 'выше' : 'ниже'} на ${money(Math.abs(difference))}`;
+  }
+
   function renderBlock(type, summary, settings, period, today) {
     const {active, salary, actual, periodNorm, normToDate, plan, planToDate, revised, forecast, oldPay, threshold, missed, shifts, paid, attributed} = summary;
     if (type === 'receipts') {
-      const sum = entries => entries.reduce((total, entry) => total + entry.values.amount, 0);
-      return `<strong class="finance-value">${paid.length ? money(sum(paid)) : 'Поступлений нет'}</strong>
+      return `<strong class="finance-value">${paid.length ? money(sumReceipts(paid)) : 'Поступлений нет'}</strong>
         <p class="muted">Получено в выбранном месяце</p>
         <dl class="finance-payouts">${payouts.map(payout => {
           const matching = paid.filter(entry => entry.values.kind === payout.id);
           return `<div><dt>${payout.name}<small class="muted">${payout.timing}</small></dt>
-            <dd>${matching.length ? money(sum(matching)) : '—'}</dd></div>`;
+            <dd>${matching.length ? money(sumReceipts(matching)) : '—'}</dd></div>`;
         }).join('')}</dl>
-        <p class="muted">Получено за этот месяц по периоду начисления: ${money(sum(attributed))}</p>`;
+        <p class="muted">Получено за этот месяц по периоду начисления: ${money(sumReceipts(attributed))}</p>`;
     }
     if (!active) return `<p class="muted">${settings ? 'Месяц до начала работы.' : 'Заполни настройки расчёта.'}</p>`;
     const currentPeriod = period === today.slice(0, 7);
@@ -129,14 +136,13 @@ window.panelFinance = (() => {
       return `<strong class="finance-value">${shifts.length ? money(oldPay) : '—'}</strong>
         <p class="muted">По внесённым часам при ставке ${money(settings.rate)}/ч на руки.</p>`;
     }
-    const balance = settings.salary - oldPay;
     const thresholdLabel = Number.isInteger(threshold) ? duration(threshold) : '≈ ' + duration(Math.round(threshold));
     return `<strong class="finance-value">${money(settings.salary)} <small>оклад на руки</small></strong>
       <p class="muted">${shifts.length ? `По ${money(settings.rate)}/ч за ${duration(actual)}: ${money(oldPay)}.` : `Старая ставка: ${money(settings.rate)}/ч на руки. Сравнение появится после ввода часов.`}</p>
-      ${shifts.length ? `<span class="finance-tag">${balance === 0 ? 'Суммы равны' : `Оклад ${balance > 0 ? 'выше' : 'ниже'} на ${money(Math.abs(balance))}`}</span>` : ''}
+      ${shifts.length ? `<span class="finance-tag">${salaryComparison(settings.salary, oldPay)}</span>` : ''}
       <p class="finance-threshold">Часы для равенства сумм: <strong>${thresholdLabel}</strong>.</p>
       ${currentPeriod ? `<p class="muted">По прогнозу часов старая ставка дала бы ${money(Math.round(forecast * settings.rate / 60))}.</p>` : ''}`;
   }
 
-  return {blockTypes, defaults, duration, money, readKopecks, baseMinutes, scheduledMinutes, summarize, renderBlock};
+  return {blockTypes, defaults, duration, money, readKopecks, baseMinutes, scheduledMinutes, summarize, sumReceipts, salaryComparison, renderBlock};
 })();
