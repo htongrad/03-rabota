@@ -1,0 +1,104 @@
+:root {
+  --bg: #f5f4ee;
+  --surface: #fffefa;
+  --ink: #1d2723;
+  --muted: #52605a;
+  --line: #dedfd6;
+  --accent: #145740;
+  --accent-deep: #093d2d;
+  --accent-soft: #dcece3;
+  --hero-detail: #d0e7dc;
+  --on-accent: #fffdf6;
+  --shadow: 0 3px 8px #1d272309, 0 9px 22px #1d272309;
+}
+:root[data-tone=red] {
+  --accent:#8c2735; --accent-deep:#541421; --accent-soft:#f5e3e5; --hero-detail:#f4dce0;
+}
+:root[data-tone=yellow] {
+  --accent:#f0bb42; --accent-deep:#dd9e25; --accent-soft:#faedc8;
+  --hero-detail:#3e2e0c; --on-accent:#221808;
+}
+:root:not([data-tone=yellow]) { --accent-ink: var(--accent); }
+:root[data-tone=yellow] { --accent-ink:#6b4a09; }
+* { box-sizing:border-box; }
+html { background:var(--bg); }
+body { color:var(--ink); }
+header {
+  position:sticky; top:0; z-index:2;
+  min-height:67px; height:auto; padding:9px 18px; margin:0;
+  display:flex; justify-content:space-between; gap:9px;
+  background:var(--bg); border-bottom:1px solid var(--line);
+}
+.brand { font-size:15px; font-weight:780; white-space:nowrap; }
+.mark {
+  width:36px; height:36px; border-radius:11px; font-size:16px; font-weight:850;
+  background:var(--accent); color:var(--on-accent);
+}
+.sync-control {
+  display:inline-flex; align-items:center; justify-content:center; gap:7px;
+  min-height:44px; padding:0 12px; border-radius:12px;
+  border:1px solid color-mix(in srgb,var(--accent-ink) 32%,transparent);
+  background:var(--accent-soft); color:var(--accent-ink);
+  font-size:12px; font-weight:770;
+}
+.sync-control svg { width:17px; height:17px; flex:none; }
+main { padding:24px 18px 98px; }
+h1 { font-size:clamp(28px,8.5vw,36px); font-weight:830; }
+h2 { font-size:17px; font-weight:810; }
+.section { margin-top:23px; }
+.sub { margin-top:4px; font-size:14px; }
+.primary {
+  background:var(--accent); color:var(--on-accent); min-height:44px;
+  border-radius:12px; padding-inline:13px;
+  box-shadow:0 2px 3px #1d27231c;
+}
+.link { color:var(--accent-ink); padding-inline:10px; }
+.top .link:not(#google-close):not(#cancel) { border-radius:10px; min-height:36px; background:var(--accent-soft); }
+.hero {
+  background:linear-gradient(150deg,var(--accent),var(--accent-deep));
+  color:var(--on-accent); padding:18px 48px 18px 18px; gap:8px;
+  border-radius:19px; margin-top:18px; box-shadow:var(--shadow);
+}
+.hero-label, .hero .muted, .hero::after { color:var(--hero-detail); }
+.hero-label { font-weight:700; font-size:13px; }
+.hero strong { font-size:24px; }
+.hero::after { right:15px; width:24px; text-align:center; font-size:25px; line-height:26px; }
+.row { padding:12px 1px; border-bottom:1px solid var(--line); }
+.row strong { color:var(--accent-ink); }
+.cards { gap:8px; }
+.note {
+  background:var(--surface); border-radius:14px; padding:12px;
+  border:1px solid var(--line); box-shadow:0 2px 5px #1d272307;
+}
+.note strong { font-size:14px; }
+.note .muted { font-size:13px; }
+.month-top { margin-top:15px; }
+.month { background:var(--surface); padding:9px 6px; border-radius:18px; box-shadow:var(--shadow); }
+.arrows button { color:var(--accent-ink); }
+.day[aria-current="date"] { box-shadow:inset 0 0 0 1px var(--accent-ink); }
+.day[aria-pressed="true"] { background:var(--accent); color:var(--on-accent); }
+nav {
+  bottom:0; padding:8px 9px calc(9px + env(safe-area-inset-bottom));
+  background:var(--surface); border-color:var(--line); box-shadow:0 -4px 24px #1d27230a;
+}
+nav button { min-height:49px; }
+nav button[aria-current] { color:var(--accent-ink); }
+nav button[aria-current] span { background:var(--accent-soft); }
+dialog {
+  border-radius:22px; background:var(--surface); padding:18px;
+  box-shadow:0 18px 70px #202a2440;
+}
+dialog::backdrop { background:#10231f70; }
+.google-details dl { background:var(--bg); border-radius:12px; padding:12px; }
+.google-actions { gap:8px; }
+button:focus-visible { outline:2px solid var(--accent-ink); outline-offset:3px; }
+button:not(:disabled):active { filter:brightness(.94); }
+
+.google-settings { display:flex; justify-content:flex-start; margin-top:14px; }
+.google-settings button { font-size:12px; color:var(--muted); }
+.sync-control[aria-busy="true"] { opacity:.76; }
+.sync-control[aria-busy="true"] svg { animation:sync-spin 1.1s linear infinite; }
+@keyframes sync-spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion:reduce) {
+  .sync-control[aria-busy="true"] svg { animation:none; }
+}

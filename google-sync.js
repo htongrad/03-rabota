@@ -18,6 +18,7 @@
   const connect = document.querySelector('#google-connect');
   const choose = document.querySelector('#google-folder');
   const run = document.querySelector('#google-run');
+  const syncNow = document.querySelector('#sync-now');
   const disconnect = document.querySelector('#google-disconnect');
   let session, gis, pickerReady, libraries, busy = false, autoTimer;
   let hint = '';
@@ -55,7 +56,13 @@
     return session && session.expires > Date.now() + 15000;
   }
 
+  function announce(text) {
+    window.dispatchEvent(new CustomEvent('panel-sync-status', {detail:text}));
+  }
+
   function paint() {
+    syncNow.disabled = busy;
+    syncNow.setAttribute('aria-busy', String(busy));
     const settings = readSettings();
     for (const name of ['clientId', 'project', 'apiKey']) {
       const field = controls.namedItem(name);
@@ -106,14 +113,18 @@
     });
   }
 
+  async function prepareIdentity() {
+    gis ||= loadScript('https://accounts.google.com/gsi/client').catch(() => { gis = null; });
+    await gis;
+    if (!window.google?.accounts?.oauth2) {
+      gis = null;
+      throw new Error('Вход Google недоступен. Проверьте сеть и повторите синхронизацию.');
+    }
+  }
+
   async function prepareLibraries() {
     try {
-      gis ||= loadScript('https://accounts.google.com/gsi/client').catch(() => { gis = null; });
-      await gis;
-      if (!gis || !window.google?.accounts?.oauth2) {
-        gis = null;
-        throw new Error('Вход Google недоступен. Проверьте сеть и снова откройте настройки.');
-      }
+      await prepareIdentity();
       paint();
       if (!pickerReady) {
         await loadScript('https://apis.google.com/js/api.js');
@@ -168,7 +179,7 @@
     connect.click();
   });
 
-  function connectGoogle() {
+  function connectGoogle(fromHeader = false) {
     if (busy || !window.google?.accounts?.oauth2) return;
     const settings = readSettings();
     const source = inheritedSettings();
@@ -176,12 +187,13 @@
     const expectedAccount = settings.account || (sameProject && source.account);
     const email = settings.email || (sameProject && source.email);
     const config = Object.fromEntries(credentialFields.map(
-      key => [key, controls.namedItem(key).value.trim()]
+      key => [key, fromHeader ? settings[key] : controls.namedItem(key).value.trim()]
     ));
     if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(config.clientId) ||
         !/^\d+$/.test(config.project) || !/^[\w-]+$/.test(config.apiKey)) {
       hint = 'Укажите Client ID, номер проекта и API-ключ выбора папки.';
       message.textContent = hint;
+      if (fromHeader) announce(hint);
       return;
     }
     if (config.clientId !== settings.clientId || config.project !== settings.project || config.apiKey !== settings.apiKey) {
@@ -194,10 +206,12 @@
       store({...settings,...config});
     } catch {
       report('Не удалось сохранить настройки Google в Chrome.');
+      if (fromHeader) announce(hint);
       return;
     }
     busy = true;
     report('Вход в Google…');
+    if (fromHeader) announce(hint);
     try {
       const client = window.google.accounts.oauth2.initTokenClient({
         client_id:config.clientId,
@@ -230,21 +244,28 @@
             busy = false;
             paint();
           }
-          if (freshSession()) await finishConnection(window.google.accounts.oauth2.hasGrantedAllScopes(response, calendarListScope));
+          if (fromHeader) {
+            if (freshSession()) await synchronize(false, true);
+            else announce(hint);
+          } else if (freshSession()) {
+            await finishConnection(window.google.accounts.oauth2.hasGrantedAllScopes(response, calendarListScope));
+          }
         },
         error_callback:() => {
           busy = false;
-          report('Окно Google закрыто или заблокировано. Откройте настройки в Chrome и повторите вход.');
+          report('Окно Google закрыто или заблокировано. Повторите вход в Chrome.');
+          if (fromHeader) announce(hint);
         }
       });
       client.requestAccessToken({prompt:expectedAccount ? '' : 'select_account'});
     } catch {
       busy = false;
       report('Не удалось открыть окно Google.');
+      if (fromHeader) announce(hint);
     }
   }
 
-  connect.addEventListener('click', connectGoogle);
+  connect.addEventListener('click', () => connectGoogle());
   disconnect.addEventListener('click', () => {
     session = null;
     report('Сеанс Google завершён.');
@@ -354,11 +375,12 @@
 
   choose.addEventListener('click', openPicker);
 
-  async function synchronize(automatic = false) {
+  async function synchronize(automatic = false, fromHeader = false) {
     if (busy || !freshSession()) return;
     const token = session.token;
     busy = true;
     report('Синхронизация…');
+    if (fromHeader) announce(hint);
     try {
       const work = async () => {
         if (!freshSession() || token !== session.token) throw new Error('Подключите Google снова.');
@@ -397,8 +419,43 @@
     } finally {
       busy = false;
       paint();
+      if (fromHeader) announce(hint);
     }
   }
+
+  syncNow.addEventListener('click', async () => {
+    if (busy) return;
+    if (!navigator.onLine) {
+      announce('Нет сети. Подключитесь к интернету и повторите синхронизацию.');
+      return;
+    }
+    const settings = readSettings();
+    if (freshSession() && settings.folder && settings.calendar) {
+      await synchronize(false, true);
+      return;
+    }
+    if (!settings.account || !settings.folder || !settings.calendar) {
+      announce('Сначала подключите Google. Настройки Google находятся внизу «Обзора».');
+      return;
+    }
+    if (!window.google?.accounts?.oauth2) {
+      busy = true;
+      report('Загрузка входа Google…');
+      announce(hint);
+      try {
+        await prepareIdentity();
+      } catch (error) {
+        announce(error.message);
+        return;
+      } finally {
+        busy = false;
+        paint();
+      }
+    }
+    connectGoogle(true);
+  });
+
+  if (readSettings().account) prepareIdentity().catch(() => {});
 
   run.addEventListener('click', () => synchronize());
   function schedule() {

@@ -90,7 +90,7 @@ function overview() {
   const next = all.find(e => e.date > key || (e.date === key && (e.allDay || (e.end || e.start) >= now)));
   const remaining = all.filter(e => e.date === key && e.id !== next?.id && !e.allDay && e.start >= now);
   const recent = notes().slice(0, 2);
-  return `<div class="top"><h1>Обзор</h1><button class="link" data-google-open>Google</button></div><p class="sub">${fullDate(key)}</p>
+  return `<h1>Обзор</h1><p class="sub">${fullDate(key)}</p>
     ${next ? `<button class="hero" data-edit="events" data-id="${html(next.id)}">
       <span class="hero-label">Ближайшее событие</span><strong>${html(next.title)}</strong>
       <span class="muted">${next.date === key ? 'Сегодня' : briefDate(next.date)} · ${next.allDay ? 'Весь день' : html(next.start + (next.end ? '–' + next.end : ''))}</span>
@@ -102,7 +102,8 @@ function overview() {
     <section class="section">${subhead('Последние заметки','notes','Все')}
       ${recent.length ? `<div class="cards">${recent.map(noteCard).join('')}</div>` :
         '<p class="empty">Заметок пока нет.</p><button class="primary" data-new="notes">＋ Заметка</button>'}
-    </section>`;
+    </section>
+    <div class="google-settings"><button type="button" class="link" data-google-open>Настройки Google</button></div>`;
 }
 
 function calendarView() {
@@ -249,6 +250,7 @@ form.addEventListener('submit', event => {
   notify('Сохранено');
 });
 
+window.addEventListener('panel-sync-status', event => notify(event.detail));
 window.addEventListener('panel-google-error', () => notify('Синхронизация с Google приостановлена.'));
 window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
 render();
