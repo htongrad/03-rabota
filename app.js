@@ -120,7 +120,7 @@ function calendarView() {
       aria-pressed="${key === selected}" ${key === today() ? 'aria-current="date"' : ''}>${day.getDate()}</button>`;
   }).join('');
   const daily = all.filter(e => e.date === selected);
-  return `<div class="top"><h1>Календарь</h1><button class="primary" data-new="events">＋ Событие</button></div>
+  return `<h1>Календарь</h1>
     <div class="top month-top"><h2>${monthLabel}</h2><div class="arrows">
       <button data-month="-1" aria-label="Предыдущий месяц">‹</button><button data-month="1" aria-label="Следующий месяц">›</button>
     </div></div><div class="month" aria-label="${monthLabel}">
@@ -133,13 +133,21 @@ function calendarView() {
 
 function notesView() {
   const list = notes();
-  return `<div class="top"><h1>Заметки</h1><button class="primary" data-new="notes">＋ Заметка</button></div>
+  return `<h1>Заметки</h1>
     ${list.length ? `<div class="cards section">${list.map(noteCard).join('')}</div>` : '<p class="empty">Заметок пока нет.</p>'}`;
 }
 
 function render() {
   const active = section();
-  screen.innerHTML = {overview, calendar:calendarView, notes:notesView}[active]();
+  const view = {overview, calendar:calendarView, notes:notesView}[active]();
+  const action = {
+    calendar:{kind:'events',label:'Создать событие'},
+    notes:{kind:'notes',label:'Создать заметку'}
+  }[active];
+  screen.classList.toggle('has-create-action', Boolean(action));
+  screen.innerHTML = action ? view + `<button type="button" class="create-action" data-new="${action.kind}" aria-label="${action.label}">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+  </button>` : view;
   nav.innerHTML = Object.entries(names).map(([key, title]) =>
     `<button data-nav="${key}" ${key === active ? 'aria-current="page"' : ''}><span><svg viewBox="0 0 24 24" aria-hidden="true">${icons[key]}</svg></span>${title}</button>`
   ).join('');

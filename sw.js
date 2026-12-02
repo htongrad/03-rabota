@@ -1,6 +1,6 @@
 'use strict';
 const prefix = '03-rabota-';
-const cacheName = prefix + '0.2.4';
+const cacheName = prefix + '0.2.5';
 const root = new URL('./', self.location);
 const assets = [
   './', './index.html', './style.css', './refresh.css', './app.js', './google-mirror.js', './google-sync.js', './manifest.webmanifest', './icon.svg',
