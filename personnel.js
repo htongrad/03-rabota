@@ -4,6 +4,9 @@ window.panelPersonnel = (() => {
   const route = 'section-personnel';
   const roles = {trainee:'Стажёр', barista:'Бариста', mentor:'Наставник'};
   const empty = () => ({format:1, people:[], points:[], shifts:[]});
+  const slotNumbers = ['1', '2', '3'];
+  const manualSlot = 'manual';
+  const emptyOption = (label, items) => [['', label], ...items];
   let ui, day, editedShift, week = false, filter = '', search = '', showArchived = false;
   const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({
     '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
@@ -82,10 +85,14 @@ window.panelPersonnel = (() => {
   function pointDay(state, date) {
     const shifts = dayShifts(state, date);
     const points = state.points.filter(point => !point.archived || shifts.some(shift => shift.point === point.id));
+    const canAssign = state.people.some(person => !person.archived);
     return `<div class="personnel-caption">${caption(state, shifts)}</div>
       ${points.map(point => {
         const rows = shifts.filter(shift => shift.point === point.id);
-        return `<section class="section-card personnel-point"><h2>${esc(point.name)}</h2>
+        return `<section class="section-card personnel-point"><div class="top">
+          <h2>${esc(point.name)}</h2>
+          ${canAssign && !point.archived ? button('batch', '+', point.id, 'personnel-shift-edit', 'Добавить смену: ' + point.name) : ''}
+          </div>
           ${rows.length ? rows.map(shift => shiftRow(state, shift, date)).join('') : '<p class="muted">Смены не внесены</p>'}</section>`;
       }).join('')}`;
   }
@@ -114,7 +121,7 @@ window.panelPersonnel = (() => {
       <div class="personnel-actions">
         ${day !== ui.today() ? button('today', 'Сегодня') : ''}
         ${button('toggle-week', week ? 'День' : 'Неделя', '', 'section-secondary')}
-        ${ready ? button('shift', 'Добавить смену', '', 'primary') : ''}</div>
+        ${ready ? button('batch', 'Добавить смену', '', 'primary') : ''}</div>
       ${ready ? '' : '<p class="empty">Чтобы добавить смену, создай точку и карточку сотрудника.</p>'}
       <div class="personnel-actions">${nav(pointsRoute, 'Управлять точками')}
       ${state.people.some(person => !person.archived) ? '' : nav(teamRoute, 'Открыть команду')}</div>`;
@@ -191,8 +198,8 @@ window.panelPersonnel = (() => {
     `<option value="${esc(value)}" ${selected === value ? 'selected' : ''}>${esc(name)}</option>`).join('');
   const select = (label, name, items, selected, required = false) =>
     `<label><span id="personnel-field-${name}">${label}</span><select name="${name}" aria-labelledby="personnel-field-${name}" ${required ? 'required' : ''}>${options(items, selected)}</select></label>`;
-  const input = (label, name, value, type = 'text') =>
-    `<label>${label}<input type="${type}" name="${name}" value="${esc(value)}" required ${type === 'text' ? 'maxlength="80"' : ''}></label>`;
+  const input = (label, name, value, type = 'text', required = true) =>
+    `<label>${label}<input type="${type}" name="${name}" value="${esc(value)}" ${required ? 'required' : ''} ${type === 'text' ? 'maxlength="80"' : ''}></label>`;
   const choices = (items, selected) => items.filter(item => !item.archived || item.id === selected)
     .sort(alphabetic).map(item => [item.id, item.name]);
   const checkArchive = item => item ? `<label class="check"><input name="archived" type="checkbox" ${item.archived ? 'checked' : ''}> В архиве</label>` : '';
@@ -209,16 +216,36 @@ window.panelPersonnel = (() => {
     Object.assign(current, fields);
   }
 
+  function pointSlots(values) {
+    const slots = {};
+    for (const number of slotNumbers) {
+      const start = values.get('start-' + number);
+      const end = values.get('end-' + number);
+      if (!start && !end) continue;
+      if (!start || !end || start === end) throw Error('Укажи разное время начала и конца для слота ' + number + '.');
+      slots[number] = {start, end};
+    }
+    return slots;
+  }
+
   function editPoint(id) {
     const existing = byId(get().points, id);
+    const slotFields = slotNumbers.map(number => {
+      const slot = existing?.slots?.[number];
+      return `<fieldset class="personnel-slot"><legend>Слот ${number}</legend><div class="times">
+        ${input('Начало', 'start-' + number, slot?.start, 'time', false)}
+        ${input('Конец', 'end-' + number, slot?.end, 'time', false)}
+        </div></fieldset>`;
+    }).join('');
     ui.edit(existing ? 'Редактировать точку' : 'Добавить точку', '',
-      input('Название', 'name', existing?.name) + checkArchive(existing),
+      input('Название', 'name', existing?.name) +
+      '<h3 class="personnel-form-heading">Стандартные слоты</h3>' + slotFields + checkArchive(existing),
       values => save(state => {
         const name = nameFrom(values);
         if (state.points.some(point => point.id !== id && point.name.toLocaleLowerCase('ru') === name.toLocaleLowerCase('ru'))) {
           throw Error('Точка с таким названием уже есть.');
         }
-        updateRecord(state.points, existing, {name, archived:values.has('archived')});
+        updateRecord(state.points, existing, {name, archived:values.has('archived'), slots:pointSlots(values)});
       }));
   }
 
@@ -254,38 +281,111 @@ window.panelPersonnel = (() => {
     return (shift.end < shift.start ? offset(shift.date, 1) : shift.date) + 'T' + shift.end;
   }
 
+  function overlappingShift(state, fields, id) {
+    const start = fields.date + 'T' + fields.start;
+    const end = shiftEnd(fields);
+    return state.shifts.some(shift => shift.person === fields.person && shift.id !== id &&
+      shift.date + 'T' + shift.start < end && start < shiftEnd(shift));
+  }
+
+  function timeFields(start, end) {
+    return `<div class="times">${input('Начало', 'start', start, 'time')}${input('Конец', 'end', end, 'time')}</div>`;
+  }
+
+  const overnightNote = '<p class="muted">Если конец раньше начала, смена заканчивается на следующий день.</p>';
+
+  function updateBatchSlots(form, batchPoints) {
+    const point = byId(batchPoints, form.elements.point.value);
+    const slot = form.elements.slot;
+    const items = Object.entries(point?.slots ?? {}).map(([number, times]) =>
+      [number, `Слот ${number} · ${times.start + '–' + times.end + (times.end < times.start ? ' (+1)' : '')}`]);
+    slot.disabled = !point;
+    slot.innerHTML = point
+      ? options([...items, [manualSlot, 'Указать время вручную']], items[0]?.[0] ?? manualSlot)
+      : options([['', 'Сначала выбери точку']], '');
+    updateManualTimes(form);
+  }
+
+  function updateManualTimes(form) {
+    const manual = form.elements.slot.value === manualSlot;
+    const fields = form.querySelector('[data-personnel-times]');
+    fields.hidden = !manual;
+    form.elements.start.disabled = !manual;
+    form.elements.end.disabled = !manual;
+  }
+
+  function openBatch(pointId) {
+    const state = get();
+    const batchPoints = state.points.filter(point => !point.archived);
+    const people = state.people.filter(person => !person.archived).sort(alphabetic);
+    const point = byId(batchPoints, pointId) ?? (batchPoints.length === 1 ? batchPoints[0] : null);
+    const checkboxes = people.map(person => `<label class="check personnel-pick">
+      <input type="checkbox" name="people" value="${esc(person.id)}">
+      <span>${esc(person.name)} <small>${roles[person.role]}</small></span></label>`).join('');
+    ui.edit('Добавить смену', '',
+      input('Дата начала', 'date', day || ui.today(), 'date') +
+      select('Точка', 'point', emptyOption('Выбери точку', choices(batchPoints)), point?.id, true) +
+      select('Временной слот', 'slot', [], '', true) +
+      `<div data-personnel-times>${timeFields('', '')}${overnightNote}</div>
+        <fieldset class="personnel-picks"><legend>Сотрудники</legend>${checkboxes}</fieldset>`,
+      async values => {
+        const ids = [...new Set(values.getAll('people'))];
+        if (!ids.length) throw Error('Отметь хотя бы одного сотрудника.');
+        const date = values.get('date');
+        const pointId = values.get('point');
+        const slot = values.get('slot');
+        const preset = byId(batchPoints, pointId)?.slots?.[slot];
+        const times = slot === manualSlot ? {start:values.get('start'), end:values.get('end')} : preset;
+        if (!times?.start || !times.end || times.start === times.end) throw Error('Укажи разное время начала и конца.');
+        await save(current => {
+          const point = byId(current.points, pointId);
+          if (!point || point.archived) throw Error('Точка недоступна.');
+          if (preset && (point.slots?.[slot]?.start !== preset.start || point.slots?.[slot]?.end !== preset.end)) {
+            throw Error('Время слота изменилось. Открой форму заново.');
+          }
+          const assignments = ids.map(person => ({date, point:pointId, person, ...times}));
+          const unavailable = ids.some(id => {
+            const person = byId(current.people, id);
+            return !person || person.archived;
+          });
+          if (unavailable) throw Error('Кто-то из выбранных сотрудников недоступен. Открой форму заново.');
+          const conflicts = assignments.filter(shift => overlappingShift(current, shift))
+            .map(shift => byId(current.people, shift.person).name);
+          if (conflicts.length) throw Error('Пересечение смен: ' + conflicts.join(', ') + '. Измени слот или выбор сотрудников.');
+          for (const shift of assignments) updateRecord(current.shifts, null, shift);
+        });
+        day = date;
+        week = false;
+      });
+    const form = document.querySelector('#section-dialog form');
+    form.elements.point.addEventListener('change', () => updateBatchSlots(form, batchPoints));
+    form.elements.slot.addEventListener('change', () => updateManualTimes(form));
+    updateBatchSlots(form, batchPoints);
+  }
+
   function editShift(id) {
     const state = get();
     const existing = byId(state.shifts, id);
-    if (id && !existing) throw Error('Смена уже удалена.');
+    if (!existing) throw Error('Смена уже удалена.');
     editedShift = existing;
-    const people = choices(state.people, existing?.person);
-    const points = choices(state.points, existing?.point);
-    const days = day || ui.today();
-    const blank = (label, list) => [['', label], ...list];
-    ui.edit(existing ? 'Редактировать смену' : 'Добавить смену', '',
-      input('Дата начала', 'date', existing?.date || days, 'date') +
-      select('Точка', 'point', blank('Выбери точку', points), existing?.point, true) +
-      select('Сотрудник', 'person', blank('Выбери сотрудника', people), existing?.person, true) +
-      input('Начало', 'start', existing?.start || '', 'time') +
-      input('Конец', 'end', existing?.end || '', 'time') +
-      '<p class="muted">Если конец раньше начала, смена заканчивается на следующий день.</p>',
+    ui.edit('Редактировать смену', '',
+      input('Дата начала', 'date', existing.date, 'date') +
+      select('Точка', 'point', choices(state.points, existing.point), existing.point, true) +
+      select('Сотрудник', 'person', choices(state.people, existing.person), existing.person, true) +
+      timeFields(existing.start, existing.end) + overnightNote,
       async values => {
         const fields = Object.fromEntries(values);
         await save(current => {
           const person = byId(current.people, fields.person);
           const point = byId(current.points, fields.point);
-          if (!person || !point || (person.archived && person.id !== existing?.person) ||
-              (point.archived && point.id !== existing?.point)) throw Error('Сотрудник или точка недоступны.');
+          if (!person || !point || (person.archived && person.id !== existing.person) ||
+              (point.archived && point.id !== existing.point)) throw Error('Сотрудник или точка недоступны.');
           if (fields.start === fields.end) throw Error('Начало и конец смены должны различаться.');
-          if (current.shifts.some(shift => shift.person === person.id && shift.id !== id &&
-              shift.date + 'T' + shift.start < shiftEnd(fields) && fields.date + 'T' + fields.start < shiftEnd(shift))) {
-            throw Error('У сотрудника уже есть смена в это время.');
-          }
+          if (overlappingShift(current, fields, id)) throw Error('У сотрудника уже есть смена в это время.');
           updateRecord(current.shifts, existing, fields);
         });
         if (location.hash === '#' + route) day = fields.date;
-      }, existing ? button('delete-shift', 'Удалить смену', existing.id, 'danger') : '');
+      }, button('delete-shift', 'Удалить смену', existing.id, 'danger'));
   }
 
   async function deleteShift(id) {
@@ -316,6 +416,7 @@ window.panelPersonnel = (() => {
       try {
         if (action === 'point') return editPoint(value);
         if (action === 'person') return editPerson(value);
+        if (action === 'batch') return openBatch(value);
         if (action === 'shift') return editShift(value);
         if (action === 'delete-shift') {
           target.disabled = true;

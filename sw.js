@@ -1,9 +1,9 @@
 'use strict';
 const prefix = '03-rabota-';
-const cacheName = prefix + '0.5.2';
+const cacheName = prefix + '0.5.3';
 const root = new URL('./', self.location);
 const assets = [
-  './', './index.html', './style.css', './refresh.css', './sections.css', './personnel.css?v=0.5.2', './finance.js?v=0.5.2', './personnel.js?v=0.5.2', './sections.js?v=0.5.2', './app.js?v=0.5.2', './google-mirror.js', './google-sync.js', './manifest.webmanifest', './icon.svg',
+  './', './index.html', './style.css', './refresh.css', './sections.css', './personnel.css?v=0.5.3', './finance.js?v=0.5.3', './personnel.js?v=0.5.3', './sections.js?v=0.5.3', './app.js?v=0.5.3', './google-mirror.js', './google-sync.js', './manifest.webmanifest', './icon.svg',
   './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png'
 ];
 self.addEventListener('install', event => {

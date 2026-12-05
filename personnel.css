@@ -76,3 +76,11 @@
 .personnel-details dd { margin: 0; text-align: right; font-weight: 700; }
 .personnel-upcoming { font-size: 14px; }
 .personnel-overview .finance-overview-row strong { max-width: 68%; overflow-wrap: anywhere; }
+.personnel-form-heading { margin: 8px 0 0; font-size: 15px; }
+#section-dialog .personnel-slot legend { color: var(--accent-ink); }
+#section-dialog .personnel-slot label { font-size: 12px; }
+[data-personnel-times] .muted { margin-top: 6px; }
+.personnel-pick { min-height: 44px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.personnel-pick input { flex: 0 0 18px; }
+.personnel-pick span { min-width: 0; overflow-wrap: anywhere; }
+.personnel-pick small { display: block; color: var(--muted); font-weight: 400; }
