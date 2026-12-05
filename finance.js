@@ -39,6 +39,27 @@ window.panelFinance = (() => {
     ]
   };
 
+  function salaryPeriodForDate(date) {
+    const match = /^(\d{4})-(0[1-9]|1[0-2])-(05|20)$/.exec(date);
+    if (!match) return null;
+    const [, year, month, day] = match;
+    if (day === '20') return {period:date.slice(0, 7), salaryHalf:'first'};
+    const previous = month === '01'
+      ? String(Number(year) - 1).padStart(4, '0') + '-12'
+      : year + '-' + String(Number(month) - 1).padStart(2, '0');
+    return {period:previous, salaryHalf:'second'};
+  }
+
+  function salaryPeriodLabel(period, salaryHalf) {
+    if (!period || !['first', 'second'].includes(salaryHalf)) return '';
+    const [year, month] = period.split('-').map(Number);
+    const endOfMonth = new Date(0);
+    endOfMonth.setUTCFullYear(year, month, 0);
+    const lastDay = endOfMonth.getUTCDate();
+    const dateSuffix = period.slice(5) + '.' + period.slice(0, 4);
+    return salaryHalf === 'first' ? '1–15.' + dateSuffix : '16–' + lastDay + '.' + dateSuffix;
+  }
+
   function readKopecks(text) {
     const normalized = String(text).trim().replace(/[ \u00a0\u202f]/g, '').replace(',', '.');
     if (!/^\d{1,8}(?:\.\d{1,2})?$/.test(normalized)) return null;
@@ -144,5 +165,5 @@ window.panelFinance = (() => {
       ${currentPeriod ? `<p class="muted">По прогнозу часов старая ставка дала бы ${money(Math.round(forecast * settings.rate / 60))}.</p>` : ''}`;
   }
 
-  return {blockTypes, defaults, duration, money, readKopecks, baseMinutes, scheduledMinutes, summarize, sumReceipts, salaryComparison, renderBlock};
+  return {blockTypes, defaults, duration, money, readKopecks, baseMinutes, scheduledMinutes, summarize, sumReceipts, salaryComparison, salaryPeriodForDate, salaryPeriodLabel, renderBlock};
 })();

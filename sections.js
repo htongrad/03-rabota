@@ -128,7 +128,7 @@ window.panelSections = (() => {
   }
 
   function entryValues(entry, form) {
-    return form.fields.map(field => {
+    const fields = form.fields.map(field => {
       const value = entry.values[field.id];
       if (value === undefined || value === '') return '';
       const formatted = {
@@ -140,6 +140,10 @@ window.panelSections = (() => {
       }[field.type]?.() ?? value;
       return `<dt>${esc(field.label)}</dt><dd>${esc(formatted)}</dd>`;
     }).join('');
+    const {kind, period, salaryHalf} = entry.values;
+    const dates = entry.section === 'finance' && entry.form === 'receipt' && kind === 'salary'
+      ? finance.salaryPeriodLabel(period, salaryHalf) : '';
+    return fields + (dates ? `<dt>Период работы</dt><dd>${esc(dates)}</dd>` : '');
   }
 
   function entryList(entries, section) {
@@ -352,6 +356,36 @@ window.panelSections = (() => {
     ui.notify('График сохранён');
   }
 
+  function bindSalaryPeriod(initial) {
+    const {kind, date, period, salaryHalf} = editor.elements;
+    const dates = editor.querySelector('[data-salary-dates]');
+    let manualPeriod = false;
+    let automaticPeriod = false;
+
+    function refresh(suggest) {
+      const isSalary = kind.value === 'salary';
+      salaryHalf.closest('label').hidden = !isSalary;
+      salaryHalf.disabled = !isSalary;
+      if (suggest && !manualPeriod) {
+        const suggestion = isSalary ? finance.salaryPeriodForDate(date.value) : null;
+        if (suggestion || automaticPeriod) {
+          period.value = suggestion?.period ?? initial.period;
+          salaryHalf.value = suggestion?.salaryHalf ?? initial.salaryHalf ?? '';
+        }
+        automaticPeriod = Boolean(suggestion);
+      }
+      dates.textContent = isSalary ? finance.salaryPeriodLabel(period.value, salaryHalf.value) : '';
+      dates.hidden = !dates.textContent;
+    }
+
+    for (const field of [kind, date]) field.addEventListener('change', () => refresh(true));
+    for (const field of [period, salaryHalf]) field.addEventListener('change', () => {
+      manualPeriod = true;
+      refresh(false);
+    });
+    refresh(false);
+  }
+
   function editEntry(formId, entryId, selectedDate) {
     const state = read();
     const section = currentSection(state, sectionId());
@@ -367,12 +401,25 @@ window.panelSections = (() => {
     const initial = entry?.values ?? (form.id === 'hours' ? {date:initialDate, minutes:finance.scheduledMinutes(initialDate, state.pay, state.schedule)} :
       form.id === 'receipt' ? {date:today, period} : {});
     const fields = form.fields.filter(enabled);
-    const body = fields.map(field => standardInput(field, initial[field.id])).join('');
-    edit(form.title, form.hint, body || '<p class="empty">Добавь поля этой формы в конструкторе.</p>', fields.length ? async values => {
+    const isReceipt = section.id === 'finance' && form.id === 'receipt';
+    const salaryPeriod = isReceipt ? `<label hidden>Часть месяца
+      <select name="salaryHalf">
+        ${option('', 'Не указана', initial.salaryHalf)}
+        ${option('first', 'С 1-го по 15-е', initial.salaryHalf)}
+        ${option('second', 'С 16-го до конца месяца', initial.salaryHalf)}
+      </select></label>
+      <output data-salary-dates class="muted" aria-live="polite" hidden></output>` : '';
+    const body = fields.map(field => standardInput(field, initial[field.id])).join('') + salaryPeriod;
+    const description = isReceipt ? form.hint + ' Для зарплаты 5-го и 20-го период подставится автоматически. Месяц и его часть можно изменить.' : form.hint;
+    edit(form.title, description, body || '<p class="empty">Добавь поля этой формы в конструкторе.</p>', fields.length ? async values => {
       const saved = Object.fromEntries(fields.map(field => [field.id, validateField(field, values)]));
       if (section.id === 'finance' && form.id === 'hours' && !datePattern.test(saved.date)) throw Error('Укажи дату работы.');
-      if (section.id === 'finance' && form.id === 'receipt' &&
+      if (isReceipt &&
         (!datePattern.test(saved.date) || !monthPattern.test(saved.period))) throw Error('Укажи дату выплаты и месяц начисления.');
+      if (isReceipt) {
+        const half = values.get('salaryHalf');
+        saved.salaryHalf = saved.kind === 'salary' && ['first', 'second'].includes(half) ? half : '';
+      }
       if (section.id === 'finance' && ['hours','receipt'].includes(form.id) && saved.date > ui.today()) {
         throw Error('Фактическую запись можно внести за сегодня или прошедшую дату.');
       }
@@ -391,8 +438,9 @@ window.panelSections = (() => {
         current.entries = previous ? current.entries.map(item => item.id === record.id ? record : item) : [...current.entries, record];
       });
       if (section.id === 'finance' && form.id === 'hours') period = saved.date.slice(0, 7);
-      if (section.id === 'finance' && form.id === 'receipt') period = saved.period;
+      if (isReceipt) period = saved.period;
     } : null, entry ? action('delete-entry', 'Удалить запись', entry.id, 'danger') : '');
+    if (isReceipt) bindSalaryPeriod(initial);
   }
 
   function configure() {
