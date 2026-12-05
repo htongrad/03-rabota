@@ -79,8 +79,44 @@
 .personnel-form-heading { margin: 8px 0 0; font-size: 15px; }
 #section-dialog .personnel-slot legend { color: var(--accent-ink); }
 #section-dialog .personnel-slot label { font-size: 12px; }
-[data-personnel-times] .muted { margin-top: 6px; }
-.personnel-pick { min-height: 44px; padding: 5px 0; border-bottom: 1px solid var(--line); }
-.personnel-pick input { flex: 0 0 18px; }
-.personnel-pick span { min-width: 0; overflow-wrap: anywhere; }
-.personnel-pick small { display: block; color: var(--muted); font-weight: 400; }
+.personnel-point-open {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  width: 100%;
+  padding: 0;
+  text-align: left;
+}
+.personnel-point-open small {
+  flex-shrink: 0;
+  color: var(--accent-ink);
+  font-weight: 750;
+  font-size: 12px;
+}
+.personnel-roster-row {
+  display: grid;
+  gap: 6px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.personnel-roster-row label span { overflow-wrap: anywhere; }
+.personnel-other-staff summary {
+  display: list-item;
+  min-height: 44px;
+  align-content: center;
+  color: var(--accent-ink);
+  font-weight: 700;
+  cursor: pointer;
+}
+[data-roster-times] .muted { margin-top: 6px; }
+#section-dialog form:has([data-roster-row]) .actions {
+  position: sticky;
+  bottom: 0;
+  padding: 6px 0;
+  background: var(--surface);
+}
+@media (max-width: 360px) {
+  [data-roster-times] .times { grid-template-columns: 1fr; }
+}
