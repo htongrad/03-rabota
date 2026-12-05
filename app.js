@@ -101,6 +101,7 @@ function overview() {
       ${remaining.length ? remaining.map(eventRow).join('') : '<p class="empty">На сегодня больше ничего не запланировано.</p>'}
     </section>` : ''}
     ${window.panelSections.renderOverview(key)}
+    ${window.panelPersonnel.todayCard(key)}
     <section class="section">${subhead('Последние заметки','notes','Все')}
       ${recent.length ? `<div class="cards">${recent.map(noteCard).join('')}</div>` :
         '<p class="empty">Заметок пока нет.</p><button class="primary" data-new="notes">＋ Заметка</button>'}

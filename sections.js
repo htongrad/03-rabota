@@ -4,6 +4,7 @@ window.panelSections = (() => {
   const key = 'paneli:03-rabota:sections:v1';
   const routePrefix = 'section-';
   const finance = window.panelFinance;
+  const personnel = window.panelPersonnel;
   const dialog = document.querySelector('#section-dialog');
   const helpDialog = document.querySelector('#section-help');
   const editor = dialog.querySelector('form');
@@ -88,7 +89,7 @@ window.panelSections = (() => {
 
   function mainList(state) {
     return `<div class="top section-index-heading"><h1>Разделы</h1>${action('new-section', '+ Раздел', '', 'primary')}</div>
-      <div class="section-grid">${state.sections.map(section =>
+      <div class="section-grid">${[...state.sections, {id:'personnel', icon:'team', title:'Персонал'}].map(section =>
         `<button type="button" class="section-tile" data-nav="${url(section.id)}">
           ${sectionIcon(section)}<strong>${esc(section.title)}</strong></button>`).join('')}</div>`;
   }
@@ -175,6 +176,7 @@ window.panelSections = (() => {
 
   function render(hash) {
     try {
+      if (personnel.isRoute(hash)) return personnel.render(hash);
       const state = read();
       if (hash === 'sections') return mainList(state);
       const section = currentSection(state, hash.slice(routePrefix.length));
@@ -566,6 +568,7 @@ window.panelSections = (() => {
 
   function init(options) {
     ui = options;
+    personnel.init({...ui, read, store, edit, report, close:() => dialog.close(), saving:() => saving});
     document.addEventListener('click', async event => {
       const button = event.target.closest('button');
       if (!button) return;
@@ -629,7 +632,8 @@ window.panelSections = (() => {
 
   function backupSnapshot() {
     const state = read();
-    return JSON.stringify({format:1, sections:state.sections, entries:state.entries, pay:state.pay, schedule:state.schedule});
+    return JSON.stringify({format:1, sections:state.sections, entries:state.entries, pay:state.pay,
+      schedule:state.schedule, personnel:state.personnel ?? personnel.empty()});
   }
 
   return {isRoute, render, renderOverview, init, backupSnapshot};

@@ -1,0 +1,78 @@
+.personnel-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 12px;
+  border-radius: 13px;
+  background: #eae7dc;
+}
+.personnel-tab { min-height: 44px; border-radius: 10px; font-size: 14px; font-weight: 720; }
+.personnel-tab[aria-current] { background: var(--surface); color: var(--accent-ink); box-shadow: var(--shadow); }
+.personnel-date { font-size: 14px; }
+.personnel-caption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 10px;
+  margin-top: 9px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: 13px;
+}
+.personnel-point h2 { margin: 3px 0; }
+.personnel-shift, .personnel-upcoming + .personnel-upcoming { border-top: 1px solid var(--line); }
+.personnel-shift { display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: center; }
+.personnel-person-link {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 7px;
+  min-height: 48px;
+  padding: 4px 0;
+  text-align: left;
+  font-size: 14px;
+}
+.personnel-person-link b { text-align: right; font-size: 12px; }
+.personnel-person-link small, .personnel-profile-row small, .personnel-upcoming small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.personnel-shift-edit { min-height: 44px; min-width: 44px; color: var(--accent-ink); font-size: 22px; }
+.personnel-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 6px; margin-top: 11px; }
+.personnel-week-day { min-height: 54px; }
+.personnel-search { background: var(--surface); min-height: 44px; border-color: var(--line); }
+.personnel-filters {
+  display: grid;
+  grid-template-columns: .65fr 1fr 1fr 1.18fr;
+  gap: 4px;
+  margin-top: 8px;
+}
+.personnel-filters button { min-height: 44px; padding: 0 3px; border: 1px solid var(--line); border-radius: 10px; font-size: 12px; }
+.personnel-filters button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-ink); font-weight: 750; }
+.personnel-profile-row {
+  display: grid;
+  grid-template-columns: 39px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+}
+.personnel-avatar {
+  display: grid;
+  place-items: center;
+  height: 39px;
+  border-radius: 11px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: 13px;
+  font-weight: 800;
+}
+.personnel-details div { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; font-size: 13px; }
+.personnel-details div + div { border-top: 1px solid var(--line); padding-top: 7px; }
+.personnel-details dt { color: var(--muted); }
+.personnel-details dd { margin: 0; text-align: right; font-weight: 700; }
+.personnel-upcoming { font-size: 14px; }
+.personnel-overview .finance-overview-row strong { max-width: 68%; overflow-wrap: anywhere; }
