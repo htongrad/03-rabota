@@ -1,13 +1,13 @@
 'use strict';
 const prefix = '03-rabota-';
-const cacheName = prefix + '0.5.0';
+const cacheName = prefix + '0.5.1';
 const root = new URL('./', self.location);
 const assets = [
-  './', './index.html', './style.css', './refresh.css', './sections.css', './personnel.css', './finance.js', './personnel.js', './sections.js', './app.js', './google-mirror.js', './google-sync.js', './manifest.webmanifest', './icon.svg',
+  './', './index.html', './style.css', './refresh.css', './sections.css', './personnel.css?v=0.5.1', './finance.js', './personnel.js?v=0.5.1', './sections.js?v=0.5.1', './app.js?v=0.5.1', './google-mirror.js', './google-sync.js', './manifest.webmanifest', './icon.svg',
   './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png'
 ];
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(assets)));
+  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(assets.map(asset => new Request(new URL(asset, root), {cache:'reload'})))));
 });
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
@@ -22,7 +22,7 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET' || url.origin !== root.origin || !url.pathname.startsWith(root.pathname)) return;
   event.respondWith((async () => {
     try {
-      return await fetch(request);
+      return await fetch(request, request.mode === 'navigate' ? {cache:'no-cache'} : undefined);
     } catch {
       const cache = await caches.open(cacheName);
       return await cache.match(request) || (request.mode === 'navigate' ? await cache.match(root.href) : null) || Response.error();
