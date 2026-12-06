@@ -111,7 +111,7 @@
   cursor: pointer;
 }
 [data-roster-times] .muted { margin-top: 6px; }
-#section-dialog form:has([data-roster-row]) .actions {
+#section-dialog form:has([data-roster-row], [data-score-total]) .actions {
   position: sticky;
   bottom: 0;
   padding: 6px 0;
@@ -132,3 +132,85 @@
 .personnel-skills [data-rating="guided"] { color: var(--accent-ink); }
 .personnel-skills [data-rating="independent"] { color: #26563e; }
 .personnel-assessment-person { flex-wrap: wrap; overflow-wrap: anywhere; }
+.personnel-score-total {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 5px 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: 13px;
+}
+.personnel-score-total strong { font-size: 23px; white-space: nowrap; }
+.personnel-score-total small { font-size: 12px; }
+.personnel-score-rows {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.personnel-score-rows > button,
+.personnel-skills .personnel-score-rows > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 32px 10px;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px;
+  text-align: left;
+  font-size: 14px;
+}
+.personnel-score-rows > button { font-weight: 650; }
+.personnel-score-rows > button + button { border-top: 1px solid var(--line); }
+.personnel-score-rows > button > span:last-child { color: var(--accent-ink); font-size: 18px; }
+.personnel-skills .personnel-score-rows { gap: 0; }
+.personnel-skills .personnel-score-rows > div { grid-template-columns: minmax(0, 1fr) 32px; }
+.personnel-skills .personnel-score-rows > div:first-child { border-top: 0; }
+.personnel-score-badge, .personnel-skills dd.personnel-score-badge {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  min-height: 27px;
+  margin: 0;
+  border-radius: 7px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: 14px;
+  font-weight: 800;
+}
+.personnel-score-badge[data-unchecked] { background: var(--bg); color: var(--muted); }
+.personnel-assessment-details summary {
+  cursor: pointer;
+  min-height: 44px;
+  align-content: center;
+  overflow-wrap: anywhere;
+  color: var(--accent-ink);
+  font-size: 13px;
+}
+.personnel-assessment-details label + label { margin-top: 8px; }
+#personnel-rating-dialog {
+  inset: auto 0 0;
+  margin: 0 auto;
+  width: min(100%, 520px);
+  border-radius: 20px 20px 0 0;
+  padding: 16px 16px max(16px, env(safe-area-inset-bottom));
+}
+.personnel-rating-options { display: grid; gap: 3px; }
+.personnel-rating-options button {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 14px;
+  gap: 8px;
+  align-items: center;
+  min-height: 47px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  text-align: left;
+  font-size: 14px;
+}
+.personnel-rating-options button[aria-pressed=true] { background: var(--accent-soft); font-weight: 750; }
+.personnel-rating-options button[aria-pressed=true] .personnel-score-badge { background: var(--surface); }
+.personnel-rating-close { width: 100%; }

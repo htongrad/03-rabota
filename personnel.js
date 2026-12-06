@@ -6,22 +6,33 @@ window.panelPersonnel = (() => {
   const roleForms = {trainee:'стажёра', barista:'бариста', mentor:'наставника'};
   const criteria = {
     trainee: [
-      ['station', 'Готовит станцию к работе'],
-      ['hygiene', 'Соблюдает чистоту и санитарные правила'],
-      ['recipes', 'Готовит базовые напитки по техкартам']
+      ['station', 'Подготовка станции', 'Готовит станцию и проверяет, что всё нужное под рукой.'],
+      ['hygiene', 'Чистота', 'Поддерживает чистоту станции и соблюдает санитарные правила.'],
+      ['recipes', 'Базовые напитки', 'Готовит базовые напитки по техкартам.'],
+      ['equipment', 'Обращение с оборудованием', 'Безопасно пользуется оборудованием и ухаживает за ним.'],
+      ['order', 'Приём заказа', 'Уточняет заказ и корректно передаёт его в работу.']
     ],
     barista: [
-      ['espresso', 'Настраивает эспрессо по стандарту'],
-      ['rush', 'Стабильно готовит напитки в час пик'],
-      ['shift', 'Самостоятельно открывает и закрывает смену']
+      ['espresso', 'Настройка эспрессо', 'Настраивает помол и проверяет эспрессо по стандарту точки.'],
+      ['recipes', 'Напитки по техкартам', 'Соблюдает рецептуры и подачу напитков.'],
+      ['shift', 'Открытие и закрытие', 'Выполняет задачи открытия и закрытия смены.'],
+      ['rush', 'Работа в час пик', 'Сохраняет качество и порядок работы во время наплыва гостей.'],
+      ['guest', 'Общение с гостем', 'Помогает выбрать напиток и спокойно решает вопросы гостя.']
     ],
     mentor: [
-      ['demonstrate', 'Показывает стандарт и объясняет ошибки'],
-      ['feedback', 'Даёт обратную связь после смены'],
-      ['plan', 'Проверяет навыки и планирует практику']
+      ['demonstrate', 'Показ стандарта', 'Показывает приём и объясняет, каким должен быть результат.'],
+      ['errors', 'Разбор ошибок', 'Находит причину ошибки и показывает, как её исправить.'],
+      ['feedback', 'Обратная связь', 'Даёт конкретную обратную связь после смены.'],
+      ['check', 'Проверка навыков', 'Проверяет навыки по общим критериям и фиксирует результат.'],
+      ['plan', 'Планирование практики', 'Выбирает, что повторить, и намечает следующую проверку.']
     ]
   };
-  const ratings = {unchecked:'Не проверено', guided:'С подсказкой', independent:'Самостоятельно'};
+  const ratingLabels = ['Пока не получается', 'С подсказкой', 'Самостоятельно, с ошибками', 'Уверенно по стандарту'];
+  const legacyRatings = {unchecked:'Не проверено', guided:'С подсказкой', independent:'Самостоятельно'};
+  const pointsScale = 'points-v1';
+  const maxRating = ratingLabels.length - 1;
+  const ratingLabel = score => score === null ? 'Не проверено' : ratingLabels[score];
+  const ratingValue = score => score ?? '—';
   const outcomes = {passed:'Пройдена', practice:'Нужна практика'};
   const empty = () => ({format:1, people:[], points:[], shifts:[], assessments:[]});
   const slotNumbers = ['1', '2', '3'];
@@ -179,21 +190,41 @@ window.panelPersonnel = (() => {
       .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
   }
 
+  function scoreSummary(skills) {
+    const checked = skills.filter(skill => Number.isInteger(skill.rating));
+    const total = checked.reduce((sum, skill) => sum + skill.rating, 0);
+    const result = checked.length ? `${total} / ${checked.length * maxRating}` : '—';
+    return `<strong>${result} <small>баллов</small></strong>
+      <span>Проверено ${checked.length} из ${skills.length} навыков</span>`;
+  }
+
+  function scoreCard(skills) {
+    return `<div class="personnel-score-total">${scoreSummary(skills)}</div>`;
+  }
+
+  function skillResults(skills, scale) {
+    if (scale === pointsScale) {
+      return scoreCard(skills) + `<dl class="personnel-score-rows">${skills.map(({label, rating}) => `<div>
+        <dt>${esc(label)}</dt><dd class="personnel-score-badge" title="${ratingLabel(rating)}"
+          aria-label="${ratingLabel(rating)}" ${rating === null ? 'data-unchecked' : ''}>${ratingValue(rating)}</dd>
+        </div>`).join('')}</dl>`;
+    }
+    return `<dl>${skills.map(({label, rating}) => `<div><dt>${esc(label)}</dt>
+      <dd data-rating="${esc(rating)}">${legacyRatings[rating]}</dd></div>`).join('')}</dl>`;
+  }
+
   function skillsCard(state, person) {
     const history = assessmentHistory(state, person);
     const latest = history.find(record => record.role === person.role);
-    const checked = latest ? 'Последняя проверка · ' + assessmentDate(latest.date) : 'Проверок пока нет';
-    return `<section class="section-card personnel-skills"><h2>Навыки ${roleForms[person.role]}</h2>
+    const checked = latest ? assessmentDate(latest.date) + ' · ' + outcomes[latest.outcome] : 'Проверок пока нет';
+    return `<section class="section-card personnel-skills"><h2>Последняя аттестация</h2>
       <p class="muted">${checked}</p>
-      <dl>${criteria[person.role].map(([id, label]) => {
-        const rating = latest?.skills.find(skill => skill.id === id)?.rating ?? 'unchecked';
-        return `<div><dt>${esc(label)}</dt><dd class="personnel-rating" data-rating="${rating}">${ratings[rating]}</dd></div>`;
-      }).join('')}</dl>
+      ${latest ? skillResults(latest.skills, latest.scale) : ''}
       ${person.archived ? '' : `<div class="personnel-actions">${button('assessment-start', 'Провести аттестацию', person.id, 'primary')}</div>`}</section>
-      <section class="section-card personnel-history"><h2>История аттестаций</h2>
+      <details class="section-card section-history personnel-history"><summary>История аттестаций${history.length ? ' · ' + history.length : ''}</summary>
         ${history.length ? history.map(record => `<button type="button" class="note" data-personnel-action="assessment-view" data-value="${esc(record.id)}">
           <strong>${assessmentDate(record.date)} · ${outcomes[record.outcome]}</strong>
-          <span class="muted">Лист ${roleForms[record.role]}</span></button>`).join('') : '<p class="muted">Аттестаций пока нет</p>'}</section>`;
+          <span class="muted">Лист ${roleForms[record.role]}</span></button>`).join('') : '<p class="muted">Аттестаций пока нет</p>'}</details>`;
   }
 
   function assessmentLists() {
@@ -516,6 +547,28 @@ window.panelPersonnel = (() => {
     }
   }
 
+  function showRatingPicker(skill, update) {
+    const sheet = document.querySelector('#personnel-rating-dialog');
+    const choices = ratingLabels.map((_, score) => score).reverse().concat(null);
+    sheet.innerHTML = `<form method="dialog">
+      <h2 id="personnel-rating-heading">${esc(skill.label)}</h2>
+      <p class="muted">${esc(skill.description)}</p>
+      <div class="personnel-rating-options">${choices.map(score => `<button value="${score ?? 'unchecked'}"
+        aria-label="${score === null ? '' : score + ' · '}${ratingLabel(score)}"
+        aria-pressed="${score === skill.rating}" ${score === skill.rating ? 'autofocus' : ''}>
+        <span class="personnel-score-badge">${ratingValue(score)}</span><span>${ratingLabel(score)}</span>
+        ${score === skill.rating ? '<span aria-hidden="true">✓</span>' : ''}</button>`).join('')}</div>
+      <button value="" class="section-secondary personnel-rating-close">Закрыть</button>
+      </form>`;
+    sheet.querySelector('form').addEventListener('submit', event => {
+      const value = event.submitter?.value;
+      if (!value) return;
+      skill.rating = value === 'unchecked' ? null : Number(value);
+      update();
+    });
+    sheet.showModal();
+  }
+
   function startAssessment(id, targetRole) {
     const state = get();
     const person = byId(state.people, id);
@@ -523,33 +576,70 @@ window.panelPersonnel = (() => {
     const role = targetRole ?? person.role;
     if (!Object.hasOwn(criteria, role)) throw Error('Аттестационный лист недоступен.');
     const mentor = byId(state.people, person.mentor);
+    const assessorDefault = mentor && !mentor.archived ? mentor.name : '';
+    const skills = criteria[role].map(([id, label, description]) => ({id, label, description, rating:null}));
     ui.edit('Аттестация', '',
       `<div class="top personnel-assessment-person"><strong>${esc(person.name)}</strong>
-      <span class="finance-tag">Лист ${roleForms[role]}</span></div>` +
-      input('Дата', 'date', ui.today(), 'date') +
-      input('Проверяет', 'assessor', mentor && !mentor.archived ? mentor.name : '') +
-      criteria[role].map(([id, label]) => select(label, 'skill-' + id, Object.entries(ratings), 'unchecked', true)).join('') +
+      <span class="finance-tag">Лист ${roleForms[role]}</span></div>
+      <details class="personnel-assessment-details" ${assessorDefault ? '' : 'open'}>
+        <summary><span data-assessment-details></span></summary>
+        ${input('Дата', 'date', ui.today(), 'date', false)}
+        ${input('Проверяет', 'assessor', assessorDefault, 'text', false)}
+      </details>
+      <div class="personnel-score-total" role="status" data-score-total>${scoreSummary(skills)}</div>
+      <h3 class="personnel-form-heading">Оценки навыков</h3>
+      <div class="personnel-score-rows">${skills.map(skill => `<button type="button" data-score-skill="${skill.id}">
+        <span>${esc(skill.label)}</span><span class="personnel-score-badge">—</span><span aria-hidden="true">›</span>
+      </button>`).join('')}</div>` +
       select('Итог', 'outcome', [['', 'Выбери итог'], ...Object.entries(outcomes)], '', true) +
-      '<label>Комментарий<textarea name="comment" rows="3" maxlength="800"></textarea></label>',
+      '<details class="personnel-assessment-details"><summary>Комментарий</summary><label>Комментарий<textarea name="comment" rows="3" maxlength="800"></textarea></label></details>',
       async values => {
         const assessor = values.get('assessor').trim();
-        if (!assessor) throw Error('Укажи, кто проводил аттестацию.');
-        const skills = criteria[role].map(([id, label]) => ({id, label, rating:values.get('skill-' + id)}));
-        const outcome = values.get('outcome');
-        if (!Object.hasOwn(outcomes, outcome) || skills.some(skill => !Object.hasOwn(ratings, skill.rating))) {
-          throw Error('Проверь оценки и итог аттестации.');
+        const date = values.get('date');
+        if (!date || !assessor) {
+          form.querySelector('.personnel-assessment-details').open = true;
+          form.elements[date ? 'assessor' : 'date'].focus();
+          throw Error('Укажи дату и кто проводил аттестацию.');
         }
+        const outcome = values.get('outcome');
+        if (!Object.hasOwn(outcomes, outcome)) throw Error('Проверь итог аттестации.');
         await save(current => {
           const employee = byId(current.people, person.id);
           if (!employee || employee.archived) throw Error('Сотрудник недоступен.');
           if (!targetRole && employee.role !== role) throw Error('Статус сотрудника изменился. Открой карточку заново.');
           (current.assessments ??= []).push({
-            id:crypto.randomUUID(), person:person.id, role, date:values.get('date'), createdAt:new Date().toISOString(),
-            assessor, skills, outcome, comment:values.get('comment').trim()
+            id:crypto.randomUUID(), person:person.id, role, date, createdAt:new Date().toISOString(),
+            assessor, scale:pointsScale, skills:skills.map(({id, label, rating}) => ({id, label, rating})),
+            outcome, comment:values.get('comment').trim()
           });
         });
         if (location.hash !== '#' + profileRoute(person.id)) location.hash = profileRoute(person.id);
       });
+    const form = document.querySelector('#section-dialog form');
+    const updateDetails = () => {
+      const date = form.elements.date.value;
+      const assessor = form.elements.assessor.value.trim();
+      form.querySelector('[data-assessment-details]').textContent = [
+        date ? assessmentDate(date) : 'Указать дату',
+        assessor ? 'проверяет ' + assessor : 'указать проверяющего'
+      ].join(' · ');
+    };
+    form.querySelectorAll('.personnel-assessment-details input').forEach(field => field.addEventListener('input', updateDetails));
+    updateDetails();
+    for (const row of form.querySelectorAll('[data-score-skill]')) {
+      const skill = byId(skills, row.dataset.scoreSkill);
+      const badge = row.querySelector('.personnel-score-badge');
+      const update = () => {
+        badge.textContent = ratingValue(skill.rating);
+        badge.toggleAttribute('data-unchecked', skill.rating === null);
+        row.setAttribute('aria-label', skill.label + ' · ' + ratingLabel(skill.rating));
+      };
+      row.addEventListener('click', () => showRatingPicker(skill, () => {
+        update();
+        form.querySelector('[data-score-total]').innerHTML = scoreSummary(skills);
+      }));
+      update();
+    }
   }
 
   function viewAssessment(id) {
@@ -565,9 +655,8 @@ window.panelPersonnel = (() => {
         <div><dt>Проверяет</dt><dd>${esc(record.assessor)}</dd></div>
         <div><dt>Итог</dt><dd>${outcomes[record.outcome]}</dd></div>
       </dl>
-      <section class="section-card personnel-skills"><h3>Оценки</h3><dl>
-        ${record.skills.map(skill => `<div><dt>${esc(skill.label)}</dt>
-          <dd class="personnel-rating" data-rating="${skill.rating}">${ratings[skill.rating]}</dd></div>`).join('')}</dl></section>
+      <section class="section-card personnel-skills"><h3>Оценки</h3>
+        ${skillResults(record.skills, record.scale)}</section>
       ${record.comment ? `<section class="section-card"><h3>Комментарий</h3><p class="section-text">${esc(record.comment)}</p></section>` : ''}`, null);
   }
 
