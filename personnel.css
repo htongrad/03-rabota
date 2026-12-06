@@ -1,13 +1,13 @@
 .personnel-tabs {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
   padding: 4px;
   margin-bottom: 12px;
   border-radius: 13px;
   background: #eae7dc;
 }
-.personnel-tab { min-height: 44px; border-radius: 10px; font-size: 14px; font-weight: 720; }
+.personnel-tab { min-height: 44px; padding-inline: 3px; border-radius: 10px; font-size: 14px; font-weight: 720; }
 .personnel-tab[aria-current] { background: var(--surface); color: var(--accent-ink); box-shadow: var(--shadow); }
 .personnel-date { font-size: 14px; }
 .personnel-caption {
@@ -120,3 +120,15 @@
 @media (max-width: 360px) {
   [data-roster-times] .times { grid-template-columns: 1fr; }
 }
+.personnel-assessment-lists h3,
+.personnel-skills h3,
+#section-dialog .section-card h3 { margin: 0; font-size: 15px; }
+.personnel-assessment-lists .section-card { margin-top: 0; }
+.personnel-assessment-lists ul { margin: 0; padding-inline-start: 20px; font-size: 14px; line-height: 1.5; }
+.personnel-assessment-select { justify-self: end; }
+.personnel-skills dl { display: grid; gap: 6px; margin: 0; }
+.personnel-skills dl > div { border-top: 1px solid var(--line); padding-top: 6px; font-size: 14px; }
+.personnel-skills dd { margin: 3px 0 0; font-size: 13px; font-weight: 650; color: var(--muted); }
+.personnel-skills [data-rating="guided"] { color: var(--accent-ink); }
+.personnel-skills [data-rating="independent"] { color: #26563e; }
+.personnel-assessment-person { flex-wrap: wrap; overflow-wrap: anywhere; }

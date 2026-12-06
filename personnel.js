@@ -3,7 +3,27 @@
 window.panelPersonnel = (() => {
   const route = 'section-personnel';
   const roles = {trainee:'Стажёр', barista:'Бариста', mentor:'Наставник'};
-  const empty = () => ({format:1, people:[], points:[], shifts:[]});
+  const roleForms = {trainee:'стажёра', barista:'бариста', mentor:'наставника'};
+  const criteria = {
+    trainee: [
+      ['station', 'Готовит станцию к работе'],
+      ['hygiene', 'Соблюдает чистоту и санитарные правила'],
+      ['recipes', 'Готовит базовые напитки по техкартам']
+    ],
+    barista: [
+      ['espresso', 'Настраивает эспрессо по стандарту'],
+      ['rush', 'Стабильно готовит напитки в час пик'],
+      ['shift', 'Самостоятельно открывает и закрывает смену']
+    ],
+    mentor: [
+      ['demonstrate', 'Показывает стандарт и объясняет ошибки'],
+      ['feedback', 'Даёт обратную связь после смены'],
+      ['plan', 'Проверяет навыки и планирует практику']
+    ]
+  };
+  const ratings = {unchecked:'Не проверено', guided:'С подсказкой', independent:'Самостоятельно'};
+  const outcomes = {passed:'Пройдена', practice:'Нужна практика'};
+  const empty = () => ({format:1, people:[], points:[], shifts:[], assessments:[]});
   const slotNumbers = ['1', '2', '3'];
   const manualSlot = 'manual';
   const savedSlot = 'saved';
@@ -19,6 +39,7 @@ window.panelPersonnel = (() => {
   const profileRoute = id => route + '/team/' + id;
   const teamRoute = route + '/team';
   const pointsRoute = route + '/points';
+  const assessmentRoute = route + '/assessments';
   const isRoute = hash => hash === route || hash.startsWith(route + '/');
   const nav = (to, label, style = 'link', active = false) =>
     `<button type="button" class="${style}" data-nav="${to}" ${active ? 'aria-current="page"' : ''}>${esc(label)}</button>`;
@@ -150,6 +171,51 @@ window.panelPersonnel = (() => {
         ${button('person', 'Добавить сотрудника', '', 'primary')}</div>`;
   }
 
+  const assessmentDate = date => new Date(date + 'T12:00')
+    .toLocaleDateString('ru', {day:'numeric', month:'long', year:'numeric'});
+
+  function assessmentHistory(state, person) {
+    return (state.assessments ?? []).filter(record => record.person === person.id).reverse()
+      .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
+  }
+
+  function skillsCard(state, person) {
+    const history = assessmentHistory(state, person);
+    const latest = history.find(record => record.role === person.role);
+    const checked = latest ? 'Последняя проверка · ' + assessmentDate(latest.date) : 'Проверок пока нет';
+    return `<section class="section-card personnel-skills"><h2>Навыки ${roleForms[person.role]}</h2>
+      <p class="muted">${checked}</p>
+      <dl>${criteria[person.role].map(([id, label]) => {
+        const rating = latest?.skills.find(skill => skill.id === id)?.rating ?? 'unchecked';
+        return `<div><dt>${esc(label)}</dt><dd class="personnel-rating" data-rating="${rating}">${ratings[rating]}</dd></div>`;
+      }).join('')}</dl>
+      ${person.archived ? '' : `<div class="personnel-actions">${button('assessment-start', 'Провести аттестацию', person.id, 'primary')}</div>`}</section>
+      <section class="section-card personnel-history"><h2>История аттестаций</h2>
+        ${history.length ? history.map(record => `<button type="button" class="note" data-personnel-action="assessment-view" data-value="${esc(record.id)}">
+          <strong>${assessmentDate(record.date)} · ${outcomes[record.outcome]}</strong>
+          <span class="muted">Лист ${roleForms[record.role]}</span></button>`).join('') : '<p class="muted">Аттестаций пока нет</p>'}</section>`;
+  }
+
+  function assessmentLists() {
+    return `<div class="cards personnel-assessment-lists"><h2>Аттестационные листы</h2>
+      ${Object.entries(roles).map(([role, name]) => `<section class="section-card">
+        <h3>${name}</h3>
+        <ul>${criteria[role].map(([, label]) => `<li>${esc(label)}</li>`).join('')}</ul>
+        ${nav(assessmentRoute + '/' + role, 'Выбрать сотрудника', 'section-secondary personnel-assessment-select')}
+      </section>`).join('')}</div>`;
+  }
+
+  function assessmentPeople(state, role) {
+    const people = state.people.filter(person => !person.archived)
+      .sort((a, b) => Number(b.role === role) - Number(a.role === role) || alphabetic(a, b));
+    return `${nav(assessmentRoute, '‹ Аттестационные листы')}<h1>Лист ${roleForms[role]}</h1>
+      <div class="cards"><h2>Выбери сотрудника</h2>
+      ${people.length ? people.map(person => `<button type="button" class="note" data-personnel-action="assessment-start"
+        data-value="${esc(person.id)}" data-assessment-role="${role}"><strong>${esc(person.name)}</strong>
+        <span class="muted">${roles[person.role]}</span></button>`).join('') :
+        `<p class="empty">Сначала добавь сотрудника в команду.</p>${nav(teamRoute, 'Открыть команду')}`}</div>`;
+  }
+
   function profileView(state, person) {
     const point = byId(state.points, person.point);
     const mentor = byId(state.people, person.mentor);
@@ -166,6 +232,7 @@ window.panelPersonnel = (() => {
         <div><dt>Наставник</dt><dd>${esc(mentor?.name || 'Не указан')}</dd></div>
       </dl>
       ${person.notes ? `<section class="section-card"><h2>Заметка</h2><p class="section-text">${esc(person.notes)}</p></section>` : ''}
+      ${skillsCard(state, person)}
       <section class="section-card"><h2>Текущие и предстоящие смены</h2>
         ${upcoming.length ? upcoming.map(shift => `<div class="top personnel-upcoming">
           <span><strong>${esc(ui.fullDate(shift.date))}</strong><small>${esc(byId(state.points, shift.point).name)} · ${timeLabel(shift, shift.date)}</small></span>
@@ -186,11 +253,18 @@ window.panelPersonnel = (() => {
       const person = byId(state.people, hash.slice(teamRoute.length + 1));
       if (person) return profileView(state, person);
     }
+    if (hash.startsWith(assessmentRoute + '/')) {
+      const role = hash.slice(assessmentRoute.length + 1);
+      if (Object.hasOwn(roles, role)) return assessmentPeople(state, role);
+    }
     const team = hash === teamRoute;
+    const assessments = hash === assessmentRoute;
     return `${nav('sections', '‹ Разделы')}<h1>Персонал</h1>
       <div class="personnel-tabs" aria-label="Экраны персонала">
-        ${nav(route, 'График', 'personnel-tab', !team)}${nav(teamRoute, 'Команда', 'personnel-tab', team)}</div>
-      ${team ? teamView(state) : scheduleView(state)}`;
+        ${nav(route, 'График', 'personnel-tab', !team && !assessments)}
+        ${nav(teamRoute, 'Команда', 'personnel-tab', team)}
+        ${nav(assessmentRoute, 'Аттестации', 'personnel-tab', assessments)}</div>
+      ${team ? teamView(state) : assessments ? assessmentLists() : scheduleView(state)}`;
   }
 
   const options = (items, selected) => items.map(([value, name]) =>
@@ -442,6 +516,61 @@ window.panelPersonnel = (() => {
     }
   }
 
+  function startAssessment(id, targetRole) {
+    const state = get();
+    const person = byId(state.people, id);
+    if (!person || person.archived) throw Error('Сотрудник недоступен.');
+    const role = targetRole ?? person.role;
+    if (!Object.hasOwn(criteria, role)) throw Error('Аттестационный лист недоступен.');
+    const mentor = byId(state.people, person.mentor);
+    ui.edit('Аттестация', '',
+      `<div class="top personnel-assessment-person"><strong>${esc(person.name)}</strong>
+      <span class="finance-tag">Лист ${roleForms[role]}</span></div>` +
+      input('Дата', 'date', ui.today(), 'date') +
+      input('Проверяет', 'assessor', mentor && !mentor.archived ? mentor.name : '') +
+      criteria[role].map(([id, label]) => select(label, 'skill-' + id, Object.entries(ratings), 'unchecked', true)).join('') +
+      select('Итог', 'outcome', [['', 'Выбери итог'], ...Object.entries(outcomes)], '', true) +
+      '<label>Комментарий<textarea name="comment" rows="3" maxlength="800"></textarea></label>',
+      async values => {
+        const assessor = values.get('assessor').trim();
+        if (!assessor) throw Error('Укажи, кто проводил аттестацию.');
+        const skills = criteria[role].map(([id, label]) => ({id, label, rating:values.get('skill-' + id)}));
+        const outcome = values.get('outcome');
+        if (!Object.hasOwn(outcomes, outcome) || skills.some(skill => !Object.hasOwn(ratings, skill.rating))) {
+          throw Error('Проверь оценки и итог аттестации.');
+        }
+        await save(current => {
+          const employee = byId(current.people, person.id);
+          if (!employee || employee.archived) throw Error('Сотрудник недоступен.');
+          if (!targetRole && employee.role !== role) throw Error('Статус сотрудника изменился. Открой карточку заново.');
+          (current.assessments ??= []).push({
+            id:crypto.randomUUID(), person:person.id, role, date:values.get('date'), createdAt:new Date().toISOString(),
+            assessor, skills, outcome, comment:values.get('comment').trim()
+          });
+        });
+        if (location.hash !== '#' + profileRoute(person.id)) location.hash = profileRoute(person.id);
+      });
+  }
+
+  function viewAssessment(id) {
+    const state = get();
+    const record = byId(state.assessments ?? [], id);
+    if (!record) throw Error('Аттестация недоступна.');
+    const person = byId(state.people, record.person);
+    ui.edit('Результат аттестации', '',
+      `<div class="top personnel-assessment-person"><strong>${esc(person?.name)}</strong>
+      <span class="finance-tag">Лист ${roleForms[record.role]}</span></div>
+      <dl class="section-card personnel-details">
+        <div><dt>Дата</dt><dd>${assessmentDate(record.date)}</dd></div>
+        <div><dt>Проверяет</dt><dd>${esc(record.assessor)}</dd></div>
+        <div><dt>Итог</dt><dd>${outcomes[record.outcome]}</dd></div>
+      </dl>
+      <section class="section-card personnel-skills"><h3>Оценки</h3><dl>
+        ${record.skills.map(skill => `<div><dt>${esc(skill.label)}</dt>
+          <dd class="personnel-rating" data-rating="${skill.rating}">${ratings[skill.rating]}</dd></div>`).join('')}</dl></section>
+      ${record.comment ? `<section class="section-card"><h3>Комментарий</h3><p class="section-text">${esc(record.comment)}</p></section>` : ''}`, null);
+  }
+
   function init(options) {
     ui = options;
     document.addEventListener('click', async event => {
@@ -449,6 +578,8 @@ window.panelPersonnel = (() => {
       if (!target || ui.saving()) return;
       const {personnelAction:action, value} = target.dataset;
       try {
+        if (action === 'assessment-start') return startAssessment(value, target.dataset.assessmentRole);
+        if (action === 'assessment-view') return viewAssessment(value);
         if (action === 'point') return editPoint(value);
         if (action === 'person') return editPerson(value);
         if (action === 'point-day') return openPointDay(value);
